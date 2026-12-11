@@ -1,0 +1,1107 @@
+// Isi URL Web App Google Apps Script (/exec) di sini sekali saja
+// agar semua HP/device otomatis terhubung tanpa perlu setting URL manual lagi.
+const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbwXiJ_QfbOE4lFINqnkz3NN2eH5bORyTZo6vaxc472aVl6iR7j5BdsA3JEudxdkUSbFqw/exec';
+
+const STORAGE_KEY_URL = 'stok_gas_url';
+const STORAGE_KEY_ITEMS = 'stok_local_items';
+const STORAGE_KEY_HISTORY = 'stok_local_history';
+const SESSION_KEY_USER = 'stok_logged_user';
+
+const state = {
+  user: sessionStorage.getItem(SESSION_KEY_USER) || '',
+  gasUrl: localStorage.getItem(STORAGE_KEY_URL) || DEFAULT_GAS_URL,
+  items: [],
+  history: [],
+  search: '',
+  category: '',
+  historyFilter: ''
+};
+
+// Screens
+const screens = {
+  splash: document.getElementById('screen-splash'),
+  login: document.getElementById('screen-login'),
+  input: document.getElementById('screen-input'),
+  stock: document.getElementById('screen-stock')
+};
+
+// Common Elements
+const syncDotEl = document.getElementById('sync-dot');
+const syncStatusEl = document.getElementById('sync-status');
+const settingsSyncLabelEl = document.getElementById('settings-sync-label');
+const loginSheetsStatusEl = document.getElementById('login-sheets-status');
+const btnLoginSettingsEl = document.getElementById('btn-login-settings');
+const accountUsernameEl = document.getElementById('account-username');
+const accountInitialEl = document.getElementById('account-initial');
+const toastEl = document.getElementById('toast');
+
+// Lists & Filters
+const recentListEl = document.getElementById('recent-list');
+const itemListEl = document.getElementById('item-list');
+const historyListEl = document.getElementById('history-list');
+const totalItemsEl = document.getElementById('total-items');
+const searchInput = document.getElementById('search-input');
+const categoryFilter = document.getElementById('category-filter');
+const historyFilterSelect = document.getElementById('history-filter');
+
+// Pembelian Elements
+const buyNamaInput = document.getElementById('buy-nama');
+const buySuggestionsEl = document.getElementById('buy-nama-suggestions');
+const buyExistingInfo = document.getElementById('buy-existing-info');
+const buyKodeInput = document.getElementById('buy-kode');
+const buyKategoriInput = document.getElementById('buy-kategori');
+const buyQtyInput = document.getElementById('buy-qty');
+const buySatuanSelect = document.getElementById('buy-satuan');
+const buyHargaSatuanEl = document.getElementById('buy-harga-satuan');
+const buyHargaInput = document.getElementById('buy-harga');
+const buyHargaTotalInput = document.getElementById('buy-harga-total');
+const buyTokoInput = document.getElementById('buy-toko');
+const buyCatatanInput = document.getElementById('buy-catatan');
+
+// Penjualan Elements
+const sellItemSelect = document.getElementById('sell-item-id');
+const sellStockInfo = document.getElementById('sell-stock-info');
+const sellKategoriInput = document.getElementById('sell-kategori');
+const sellSatuanSelect = document.getElementById('sell-satuan');
+const sellQtyInput = document.getElementById('sell-qty');
+const sellHargaSatuanEl = document.getElementById('sell-harga-satuan');
+const sellHargaInput = document.getElementById('sell-harga');
+const sellHargaTotalInput = document.getElementById('sell-harga-total');
+const sellTujuanInput = document.getElementById('sell-tujuan');
+const sellCatatanInput = document.getElementById('sell-catatan');
+
+function showScreen(name) {
+  Object.entries(screens).forEach(([key, el]) => {
+    el.classList.toggle('active', key === name);
+  });
+  window.scrollTo(0, 0);
+}
+
+function formatRupiah(num) {
+  return 'Rp ' + Number(num || 0).toLocaleString('id-ID');
+}
+
+function roundPrice(val) {
+  if (!Number.isFinite(val)) return 0;
+  return Math.round(val * 100) / 100;
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2800);
+}
+
+function openModal(id) {
+  document.getElementById(id).classList.remove('hidden');
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.add('hidden');
+}
+
+function updateAccountUI() {
+  const name = state.user || 'User';
+  accountUsernameEl.textContent = name;
+  accountInitialEl.textContent = name.charAt(0).toUpperCase();
+}
+
+function updateSyncStatus(customText) {
+  if (customText) {
+    syncStatusEl.textContent = customText;
+    settingsSyncLabelEl.textContent = customText;
+    return;
+  }
+  if (state.gasUrl) {
+    syncStatusEl.textContent = 'Terhubung ke Google Sheets';
+    settingsSyncLabelEl.textContent = 'Status: Terhubung ke Google Sheets';
+    syncStatusEl.classList.add('online');
+    syncDotEl.classList.add('online');
+    if (loginSheetsStatusEl) {
+      loginSheetsStatusEl.textContent = 'Database Google Sheets terhubung';
+      loginSheetsStatusEl.style.color = 'var(--success)';
+    }
+    if (btnLoginSettingsEl) {
+      btnLoginSettingsEl.textContent = 'Ubah URL';
+    }
+  } else {
+    syncStatusEl.textContent = 'Mode Lokal (Demo)';
+    settingsSyncLabelEl.textContent = 'Status: Belum terhubung';
+    syncStatusEl.classList.remove('online');
+    syncDotEl.classList.remove('online');
+    if (loginSheetsStatusEl) {
+      loginSheetsStatusEl.textContent = 'URL database belum diatur';
+      loginSheetsStatusEl.style.color = 'var(--muted)';
+    }
+    if (btnLoginSettingsEl) {
+      btnLoginSettingsEl.textContent = 'Atur URL Google Sheets';
+    }
+  }
+}
+
+function loadLocalData() {
+  try {
+    state.items = JSON.parse(localStorage.getItem(STORAGE_KEY_ITEMS) || '[]');
+    state.history = JSON.parse(localStorage.getItem(STORAGE_KEY_HISTORY) || '[]');
+  } catch {
+    state.items = [];
+    state.history = [];
+  }
+}
+
+function saveLocalData() {
+  localStorage.setItem(STORAGE_KEY_ITEMS, JSON.stringify(state.items));
+  localStorage.setItem(STORAGE_KEY_HISTORY, JSON.stringify(state.history));
+}
+
+async function fetchFromSheets() {
+  if (!state.gasUrl) {
+    loadLocalData();
+    updateSyncStatus();
+    renderAll();
+    return;
+  }
+
+  updateSyncStatus('Menyinkronkan...');
+  try {
+    const res = await fetch(state.gasUrl);
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || 'Gagal memuat data');
+    state.items = data.items || [];
+    state.history = data.history || [];
+    saveLocalData();
+    updateSyncStatus();
+    renderAll();
+  } catch (err) {
+    showToast('Gagal sinkron: ' + err.message);
+    loadLocalData();
+    updateSyncStatus();
+    renderAll();
+  }
+}
+
+async function postToSheets(payload) {
+  const res = await fetch(state.gasUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || 'Gagal menyimpan ke Sheets');
+  return data;
+}
+
+// Two-way Price <-> Total Price Binder
+function bindPricePair({ qtyEl, unitEl, totalEl }) {
+  let lastSource = 'unit';
+
+  function updateFromUnit() {
+    lastSource = 'unit';
+    const qty = Number(qtyEl.value || 0);
+    const unit = Number(unitEl.value || 0);
+    if (unitEl.value === '') {
+      totalEl.value = '';
+      return;
+    }
+    totalEl.value = qty > 0 ? roundPrice(unit * qty) : 0;
+  }
+
+  function updateFromTotal() {
+    lastSource = 'total';
+    const qty = Number(qtyEl.value || 0);
+    const total = Number(totalEl.value || 0);
+    if (totalEl.value === '') {
+      unitEl.value = '';
+      return;
+    }
+    if (qty > 0) {
+      unitEl.value = roundPrice(total / qty);
+    }
+  }
+
+  function updateFromQty() {
+    const qty = Number(qtyEl.value || 0);
+    if (lastSource === 'total' && totalEl.value !== '') {
+      if (qty > 0) {
+        unitEl.value = roundPrice(Number(totalEl.value) / qty);
+      }
+    } else if (unitEl.value !== '') {
+      totalEl.value = qty > 0 ? roundPrice(Number(unitEl.value) * qty) : 0;
+    }
+  }
+
+  unitEl.addEventListener('input', updateFromUnit);
+  totalEl.addEventListener('input', updateFromTotal);
+  qtyEl.addEventListener('input', updateFromQty);
+
+  return {
+    reset() {
+      lastSource = 'unit';
+    },
+    syncFromUnit: updateFromUnit
+  };
+}
+
+// Renderers
+function renderItemCard(item) {
+  const stok = Number(item.stok || 0);
+  const stokClass = stok <= 5 ? 'stat-stok low' : 'stat-stok';
+  const kodeText = item.kode ? `${escapeHtml(item.kode)} - ` : '';
+  const kategori = item.kategori || 'Online';
+  const satuan = escapeHtml(item.satuan || 'pcs');
+  return `
+    <div class="card">
+      <div class="card-main">
+        <div class="card-title">${escapeHtml(item.nama)}</div>
+        <div class="card-meta">${kodeText}${escapeHtml(kategori)}</div>
+        <div class="card-stats">
+          <span class="${stokClass}">Stok: ${stok} ${satuan}</span>
+          <span>Beli: ${formatRupiah(item.harga_beli)}/${satuan}</span>
+          <span>Jual: ${formatRupiah(item.harga_jual)}/${satuan}</span>
+        </div>
+      </div>
+      <button class="btn-secondary btn-edit-item" data-id="${escapeHtml(item.id)}" type="button">Update</button>
+    </div>
+  `;
+}
+
+function renderHistoryCard(h) {
+  const dateStr = h.timestamp ? new Date(h.timestamp).toLocaleString('id-ID') : '-';
+  const aksi = h.aksi || 'Update';
+  const isBuy = aksi === 'Pembelian' || aksi === 'Tambah Barang';
+  const isSell = aksi === 'Penjualan';
+  const aksiClass = isBuy ? 'tx-buy' : (isSell ? 'tx-sell' : '');
+  const kategori = h.kategori ? ` - ${escapeHtml(h.kategori)}` : '';
+  const pihakLabel = h.toko_tujuan
+    ? `<div class="card-meta">${isSell ? 'Dijual ke' : 'Toko'}: ${escapeHtml(h.toko_tujuan)}</div>`
+    : '';
+  const catatan = h.catatan ? `<div class="card-meta">Catatan: ${escapeHtml(h.catatan)}</div>` : '';
+
+  const qtyText = isBuy
+    ? `+${h.qty ?? (Number(h.stok_baru || 0) - Number(h.stok_lama || 0))}`
+    : (isSell ? `-${h.qty ?? (Number(h.stok_lama || 0) - Number(h.stok_baru || 0))}` : `${h.stok_lama} &rarr; ${h.stok_baru}`);
+
+  const hargaSatuan = h.harga_satuan !== undefined ? h.harga_satuan : (isSell ? h.harga_jual_baru : h.harga_baru);
+  const hargaTotal = h.harga_total !== undefined ? h.harga_total : (Number(hargaSatuan || 0) * Math.abs(Number(h.qty || 0)));
+
+  return `
+    <div class="card">
+      <div class="card-main">
+        <div class="card-title"><span class="${aksiClass}">${escapeHtml(aksi)}</span> - ${escapeHtml(h.nama_barang)}</div>
+        <div class="card-meta">${dateStr}${kategori}</div>
+        ${pihakLabel}
+        <div class="card-stats">
+          <span>Jumlah: ${qtyText} (Stok: ${h.stok_lama} &rarr; ${h.stok_baru})</span>
+          <span>Harga: ${formatRupiah(hargaSatuan)}</span>
+          <span>Total: ${formatRupiah(hargaTotal)}</span>
+        </div>
+        ${catatan}
+      </div>
+    </div>
+  `;
+}
+
+function renderItemOptions() {
+  // Dropdown for Penjualan
+  const prevVal = sellItemSelect.value;
+  const options = ['<option value="">-- Pilih barang dari stok --</option>'];
+  state.items.forEach(item => {
+    const stok = Number(item.stok || 0);
+    const satuan = item.satuan || 'pcs';
+    options.push(
+      `<option value="${escapeHtml(item.id)}">${escapeHtml(item.nama)} (Stok: ${stok} ${escapeHtml(satuan)})</option>`
+    );
+  });
+  sellItemSelect.innerHTML = options.join('');
+  if (prevVal && state.items.some(i => String(i.id) === String(prevVal))) {
+    sellItemSelect.value = prevVal;
+  }
+  updateSellItemInfo();
+}
+
+function renderRecent() {
+  if (state.history.length === 0) {
+    recentListEl.innerHTML = '<div class="empty-state">Belum ada transaksi pembelian atau penjualan.</div>';
+    return;
+  }
+  recentListEl.innerHTML = state.history.slice(0, 3).map(renderHistoryCard).join('');
+}
+
+function renderItems() {
+  const q = state.search.toLowerCase();
+  const filtered = state.items.filter(item => {
+    const matchSearch = !q ||
+      String(item.nama || '').toLowerCase().includes(q) ||
+      String(item.kode || '').toLowerCase().includes(q);
+    const matchCat = !state.category || String(item.kategori || '') === state.category;
+    return matchSearch && matchCat;
+  });
+
+  totalItemsEl.textContent = `${filtered.length} barang`;
+
+  if (filtered.length === 0) {
+    itemListEl.innerHTML = '<div class="empty-state">Data stok kosong atau tidak ditemukan.</div>';
+    return;
+  }
+
+  itemListEl.innerHTML = [...filtered].reverse().map(renderItemCard).join('');
+}
+
+function renderHistory() {
+  const filtered = state.history.filter(h => {
+    if (!state.historyFilter) return true;
+    if (state.historyFilter === 'Pembelian') {
+      return h.aksi === 'Pembelian' || h.aksi === 'Tambah Barang';
+    }
+    if (state.historyFilter === 'Update') {
+      return h.aksi === 'Update' || h.aksi === 'Update Stok/Harga';
+    }
+    return h.aksi === state.historyFilter;
+  });
+
+  if (filtered.length === 0) {
+    historyListEl.innerHTML = '<div class="empty-state">Belum ada riwayat transaksi.</div>';
+    return;
+  }
+
+  historyListEl.innerHTML = filtered.map(renderHistoryCard).join('');
+}
+
+function renderAll() {
+  renderItemOptions();
+  renderRecent();
+  renderItems();
+  renderHistory();
+}
+
+// 1. Login Handler (strictly validated against Google Sheets 'User' tab)
+document.getElementById('form-login').addEventListener('submit', async e => {
+  e.preventDefault();
+  const username = document.getElementById('login-username').value.trim();
+  const password = document.getElementById('login-password').value.trim();
+  const errEl = document.getElementById('login-error');
+  const submitBtn = document.getElementById('btn-login-submit');
+
+  if (!username || !password) {
+    errEl.textContent = 'Username dan password wajib diisi.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+
+  if (!state.gasUrl) {
+    errEl.textContent = 'URL Google Sheets belum diatur. Klik "Pengaturan URL Google Sheets" di bawah untuk menghubungkan.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+
+  errEl.classList.add('hidden');
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Memeriksa...';
+
+  try {
+    const res = await postToSheets({ action: 'login', username, password });
+    const loggedUser = res.user || username;
+    state.user = loggedUser;
+    sessionStorage.setItem(SESSION_KEY_USER, loggedUser);
+    updateAccountUI();
+    showScreen('input');
+    fetchFromSheets();
+    showToast('Selamat datang, ' + loggedUser);
+  } catch (err) {
+    errEl.textContent = err.message || 'Gagal memeriksa akun.';
+    errEl.classList.remove('hidden');
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Masuk';
+  }
+});
+
+// 1b. Change Password Handler (from Login Menu)
+document.getElementById('btn-open-change-password').addEventListener('click', () => {
+  const form = document.getElementById('form-change-password');
+  form.reset();
+  document.getElementById('cp-error').classList.add('hidden');
+  const typedUser = document.getElementById('login-username').value.trim();
+  if (typedUser) {
+    document.getElementById('cp-username').value = typedUser;
+  }
+  openModal('modal-change-password');
+});
+
+document.getElementById('form-change-password').addEventListener('submit', async e => {
+  e.preventDefault();
+  const username = document.getElementById('cp-username').value.trim();
+  const oldPassword = document.getElementById('cp-old-password').value.trim();
+  const newPassword = document.getElementById('cp-new-password').value.trim();
+  const confirmPassword = document.getElementById('cp-confirm-password').value.trim();
+  const errEl = document.getElementById('cp-error');
+  const submitBtn = document.getElementById('btn-cp-submit');
+
+  if (!username || !oldPassword || !newPassword) {
+    errEl.textContent = 'Semua kolom wajib diisi.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+
+  if (newPassword !== confirmPassword) {
+    errEl.textContent = 'Konfirmasi password baru tidak cocok.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+
+  if (!state.gasUrl) {
+    errEl.textContent = 'URL Google Sheets belum diatur.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+
+  errEl.classList.add('hidden');
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Menyimpan...';
+
+  try {
+    await postToSheets({
+      action: 'change_password',
+      username,
+      old_password: oldPassword,
+      new_password: newPassword
+    });
+    closeModal('modal-change-password');
+    document.getElementById('login-username').value = username;
+    document.getElementById('login-password').value = '';
+    showToast('Password berhasil diubah');
+  } catch (err) {
+    errEl.textContent = err.message || 'Gagal mengubah password.';
+    errEl.classList.remove('hidden');
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Simpan Password';
+  }
+});
+
+// 2. Navigation (Input <-> Data Stok)
+document.getElementById('btn-open-stock').addEventListener('click', () => {
+  showScreen('stock');
+  renderItems();
+});
+
+document.getElementById('btn-see-all-stock').addEventListener('click', () => {
+  showScreen('stock');
+  renderItems();
+});
+
+document.getElementById('btn-back-input').addEventListener('click', () => {
+  showScreen('input');
+});
+
+// 3. Transaction Tabs (Pembelian / Penjualan)
+document.querySelectorAll('.tx-tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const tx = btn.dataset.tx;
+    document.querySelectorAll('.tx-tab').forEach(b => {
+      const isActive = b === btn;
+      b.classList.toggle('active', isActive);
+      b.setAttribute('aria-selected', String(isActive));
+    });
+    document.getElementById('panel-pembelian').classList.toggle('active', tx === 'pembelian');
+    document.getElementById('panel-penjualan').classList.toggle('active', tx === 'penjualan');
+    if (tx === 'penjualan') {
+      renderItemOptions();
+    }
+  });
+});
+
+// 4. Online / Offline Segmented Controls
+document.querySelectorAll('.segmented-control').forEach(group => {
+  const targetId = group.dataset.target;
+  const targetInput = document.getElementById(targetId);
+  group.querySelectorAll('.seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      group.querySelectorAll('.seg-btn').forEach(b => {
+        b.classList.remove('active');
+        b.setAttribute('aria-checked', 'false');
+      });
+      btn.classList.add('active');
+      btn.setAttribute('aria-checked', 'true');
+      targetInput.value = btn.dataset.value;
+    });
+  });
+});
+
+// 5. Settings Modal & Account Modal (separated)
+document.querySelectorAll('.btn-settings').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.getElementById('settings-gas-url').value = state.gasUrl;
+    openModal('modal-settings');
+  });
+});
+
+document.querySelectorAll('.btn-account').forEach(btn => {
+  btn.addEventListener('click', () => {
+    updateAccountUI();
+    openModal('modal-account');
+  });
+});
+
+document.getElementById('form-settings').addEventListener('submit', e => {
+  e.preventDefault();
+  const inputUrl = document.getElementById('settings-gas-url').value.trim();
+  if (inputUrl) {
+    localStorage.setItem(STORAGE_KEY_URL, inputUrl);
+    state.gasUrl = inputUrl;
+  } else {
+    localStorage.removeItem(STORAGE_KEY_URL);
+    state.gasUrl = DEFAULT_GAS_URL;
+  }
+  updateSyncStatus();
+  closeModal('modal-settings');
+  if (state.user) {
+    fetchFromSheets();
+  }
+  showToast('Pengaturan URL disimpan');
+});
+
+document.getElementById('btn-logout').addEventListener('click', () => {
+  state.user = '';
+  sessionStorage.removeItem(SESSION_KEY_USER);
+  document.getElementById('form-login').reset();
+  closeModal('modal-account');
+  showScreen('login');
+  showToast('Berhasil keluar');
+});
+
+// 6. Pembelian Form Logic
+function syncBuySatuanLabel() {
+  buyHargaSatuanEl.textContent = buySatuanSelect.value || 'pcs';
+}
+buySatuanSelect.addEventListener('change', syncBuySatuanLabel);
+
+const buyBeliPair = bindPricePair({
+  qtyEl: buyQtyInput,
+  unitEl: buyHargaInput,
+  totalEl: buyHargaTotalInput
+});
+
+function applyExistingBuyItem(existing) {
+  const satuan = existing.satuan || 'pcs';
+  buyNamaInput.value = existing.nama;
+  buyKodeInput.value = existing.kode || '';
+  buySatuanSelect.value = satuan;
+  syncBuySatuanLabel();
+  buyExistingInfo.textContent = `Barang sudah ada (Stok: ${existing.stok} ${satuan}). Pembelian akan menambah stok.`;
+  buyExistingInfo.classList.remove('hidden');
+}
+
+function renderBuySuggestions(query) {
+  const q = query.trim().toLowerCase();
+  if (!q) {
+    buySuggestionsEl.classList.add('hidden');
+    buySuggestionsEl.innerHTML = '';
+    return;
+  }
+
+  const matches = state.items.filter(item =>
+    String(item.nama || '').toLowerCase().includes(q) ||
+    String(item.kode || '').toLowerCase().includes(q)
+  ).slice(0, 8);
+
+  if (matches.length === 0) {
+    buySuggestionsEl.classList.add('hidden');
+    buySuggestionsEl.innerHTML = '';
+    return;
+  }
+
+  buySuggestionsEl.innerHTML = matches.map(item => {
+    const skuText = item.kode ? `SKU: ${escapeHtml(item.kode)} | ` : '';
+    const satuan = escapeHtml(item.satuan || 'pcs');
+    return `
+      <button type="button" class="autocomplete-item" data-id="${escapeHtml(item.id)}" role="option">
+        <span class="autocomplete-name">${escapeHtml(item.nama)}</span>
+        <span class="autocomplete-meta">${skuText}Stok: ${Number(item.stok || 0)} ${satuan}</span>
+      </button>
+    `;
+  }).join('');
+  buySuggestionsEl.classList.remove('hidden');
+}
+
+buyNamaInput.addEventListener('input', () => {
+  const raw = buyNamaInput.value;
+  const name = raw.trim().toLowerCase();
+  renderBuySuggestions(raw);
+
+  const existing = state.items.find(i => String(i.nama || '').trim().toLowerCase() === name);
+  if (existing) {
+    const satuan = existing.satuan || 'pcs';
+    buyExistingInfo.textContent = `Barang sudah ada (Stok: ${existing.stok} ${satuan}). Pembelian akan menambah stok.`;
+    buyExistingInfo.classList.remove('hidden');
+    buyKodeInput.value = existing.kode || '';
+    buySatuanSelect.value = satuan;
+    syncBuySatuanLabel();
+  } else {
+    buyExistingInfo.classList.add('hidden');
+  }
+});
+
+buyNamaInput.addEventListener('focus', () => {
+  if (buyNamaInput.value.trim()) {
+    renderBuySuggestions(buyNamaInput.value);
+  }
+});
+
+buySuggestionsEl.addEventListener('click', e => {
+  const opt = e.target.closest('.autocomplete-item');
+  if (!opt) return;
+  const item = state.items.find(i => String(i.id) === String(opt.dataset.id));
+  if (item) {
+    applyExistingBuyItem(item);
+  }
+  buySuggestionsEl.classList.add('hidden');
+});
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('.autocomplete-wrap')) {
+    buySuggestionsEl.classList.add('hidden');
+  }
+});
+
+buyNamaInput.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    buySuggestionsEl.classList.add('hidden');
+  }
+});
+
+document.getElementById('form-buy').addEventListener('submit', async e => {
+  e.preventDefault();
+  const submitBtn = document.getElementById('btn-submit-buy');
+  const nama = buyNamaInput.value.trim();
+  const kode = buyKodeInput.value.trim();
+  const kategori = buyKategoriInput.value || 'Online';
+  const satuan = buySatuanSelect.value || 'pcs';
+  const qty = Number(buyQtyInput.value || 0);
+  const hargaBeli = Number(buyHargaInput.value || 0);
+  const hargaTotal = buyHargaTotalInput.value !== '' ? Number(buyHargaTotalInput.value) : roundPrice(hargaBeli * qty);
+  const tokoTujuan = buyTokoInput.value.trim();
+  const catatanRaw = buyCatatanInput.value.trim();
+  const catatan = state.user ? `[${state.user}] ${catatanRaw}`.trim() : catatanRaw;
+
+  if (!nama || qty <= 0) {
+    showToast('Nama barang dan jumlah wajib diisi');
+    return;
+  }
+
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Menyimpan...';
+
+  try {
+    const payload = {
+      action: 'purchase',
+      nama,
+      kode,
+      kategori,
+      toko_tujuan: tokoTujuan,
+      satuan,
+      qty,
+      harga_beli: hargaBeli,
+      harga_total: hargaTotal,
+      catatan
+    };
+
+    if (state.gasUrl) {
+      await postToSheets(payload);
+      await fetchFromSheets();
+    } else {
+      const now = new Date().toISOString();
+      const existing = state.items.find(i => String(i.nama || '').trim().toLowerCase() === nama.toLowerCase());
+
+      if (existing) {
+        const stokLama = Number(existing.stok || 0);
+        const stokBaru = stokLama + qty;
+        if (kode) existing.kode = kode;
+        existing.kategori = kategori;
+        existing.satuan = satuan;
+        existing.stok = stokBaru;
+        existing.harga_beli = hargaBeli;
+        existing.updated_at = now;
+
+        state.history.unshift({
+          timestamp: now,
+          item_id: existing.id,
+          nama_barang: existing.nama,
+          aksi: 'Pembelian',
+          kategori,
+          toko_tujuan: tokoTujuan,
+          qty,
+          stok_lama: stokLama,
+          stok_baru: stokBaru,
+          harga_satuan: hargaBeli,
+          harga_total: hargaTotal,
+          catatan
+        });
+      } else {
+        const id = 'BRG-' + Date.now();
+        state.items.push({
+          id,
+          kode,
+          nama,
+          kategori,
+          satuan,
+          stok: qty,
+          harga_beli: hargaBeli,
+          harga_jual: 0,
+          updated_at: now
+        });
+        state.history.unshift({
+          timestamp: now,
+          item_id: id,
+          nama_barang: nama,
+          aksi: 'Pembelian',
+          kategori,
+          toko_tujuan: tokoTujuan,
+          qty,
+          stok_lama: 0,
+          stok_baru: qty,
+          harga_satuan: hargaBeli,
+          harga_total: hargaTotal,
+          catatan
+        });
+      }
+
+      saveLocalData();
+      renderAll();
+    }
+
+    const selectedMode = buyKategoriInput.value;
+    document.getElementById('form-buy').reset();
+    buyKategoriInput.value = selectedMode;
+    buySatuanSelect.value = 'pcs';
+    syncBuySatuanLabel();
+    buyExistingInfo.classList.add('hidden');
+    buyBeliPair.reset();
+    showToast('Pembelian berhasil disimpan');
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Simpan Pembelian';
+  }
+});
+
+// 7. Penjualan Form Logic
+function syncSellSatuanLabel() {
+  sellHargaSatuanEl.textContent = sellSatuanSelect.value || 'pcs';
+}
+sellSatuanSelect.addEventListener('change', syncSellSatuanLabel);
+
+function convertQtyToStockUnit(qty, sellUnit, stockUnit) {
+  if (sellUnit === stockUnit) return qty;
+  if (sellUnit === 'g' && stockUnit === 'kg') return roundPrice(qty / 1000);
+  if (sellUnit === 'kg' && stockUnit === 'g') return roundPrice(qty * 1000);
+  if (sellUnit === 'pcs' && stockUnit === 'lusin') return roundPrice(qty / 12);
+  if (sellUnit === 'lusin' && stockUnit === 'pcs') return roundPrice(qty * 12);
+  return qty;
+}
+
+const sellJualPair = bindPricePair({
+  qtyEl: sellQtyInput,
+  unitEl: sellHargaInput,
+  totalEl: sellHargaTotalInput
+});
+
+function updateSellItemInfo() {
+  const id = sellItemSelect.value;
+  const item = state.items.find(i => String(i.id) === String(id));
+  if (!item) {
+    sellStockInfo.classList.add('hidden');
+    sellSatuanSelect.value = 'pcs';
+    syncSellSatuanLabel();
+    sellQtyInput.removeAttribute('max');
+    return;
+  }
+
+  const satuan = item.satuan || 'pcs';
+  const stok = Number(item.stok || 0);
+  sellSatuanSelect.value = satuan;
+  syncSellSatuanLabel();
+  sellStockInfo.textContent = `Tersedia: ${stok} ${satuan} | Harga Beli: ${formatRupiah(item.harga_beli)}/${satuan}`;
+  sellStockInfo.classList.remove('hidden');
+
+  if (Number(item.harga_jual || 0) > 0) {
+    sellHargaInput.value = Number(item.harga_jual);
+    sellJualPair.syncFromUnit();
+  }
+}
+
+sellItemSelect.addEventListener('change', updateSellItemInfo);
+
+document.getElementById('form-sell').addEventListener('submit', async e => {
+  e.preventDefault();
+  const submitBtn = document.getElementById('btn-submit-sell');
+  const id = sellItemSelect.value;
+  const item = state.items.find(i => String(i.id) === String(id));
+  const kategori = sellKategoriInput.value || 'Online';
+  const sellSatuan = sellSatuanSelect.value || 'pcs';
+  const qtyInputVal = Number(sellQtyInput.value || 0);
+  const hargaJual = Number(sellHargaInput.value || 0);
+  const hargaTotal = sellHargaTotalInput.value !== '' ? Number(sellHargaTotalInput.value) : roundPrice(hargaJual * qtyInputVal);
+  const tokoTujuan = sellTujuanInput.value.trim();
+  const catatanRaw = sellCatatanInput.value.trim();
+  const catatan = state.user ? `[${state.user}] ${catatanRaw}`.trim() : catatanRaw;
+
+  if (!item) {
+    showToast('Pilih barang terlebih dahulu');
+    return;
+  }
+  if (qtyInputVal <= 0) {
+    showToast('Jumlah terjual harus lebih dari 0');
+    return;
+  }
+
+  const stockUnit = item.satuan || 'pcs';
+  const qtyInStockUnit = convertQtyToStockUnit(qtyInputVal, sellSatuan, stockUnit);
+
+  if (qtyInStockUnit > Number(item.stok || 0)) {
+    showToast(`Stok tidak cukup (tersedia: ${item.stok} ${stockUnit})`);
+    return;
+  }
+
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Menyimpan...';
+
+  try {
+    const unitNote = sellSatuan !== stockUnit ? `(${qtyInputVal} ${sellSatuan}) ` : '';
+    const finalCatatan = (unitNote + catatan).trim();
+    const payload = {
+      action: 'sale',
+      id,
+      kategori,
+      toko_tujuan: tokoTujuan,
+      satuan: sellSatuan,
+      qty: qtyInStockUnit,
+      harga_jual: hargaJual,
+      harga_total: hargaTotal,
+      catatan: finalCatatan
+    };
+
+    if (state.gasUrl) {
+      await postToSheets(payload);
+      await fetchFromSheets();
+    } else {
+      const now = new Date().toISOString();
+      const stokLama = Number(item.stok || 0);
+      const stokBaru = roundPrice(stokLama - qtyInStockUnit);
+      item.stok = stokBaru;
+      item.harga_jual = hargaJual;
+      item.updated_at = now;
+
+      state.history.unshift({
+        timestamp: now,
+        item_id: item.id,
+        nama_barang: item.nama,
+        aksi: 'Penjualan',
+        kategori,
+        toko_tujuan: tokoTujuan,
+        qty: qtyInStockUnit,
+        stok_lama: stokLama,
+        stok_baru: stokBaru,
+        harga_satuan: hargaJual,
+        harga_total: hargaTotal,
+        catatan: finalCatatan
+      });
+
+      saveLocalData();
+      renderAll();
+    }
+
+    const selectedMode = sellKategoriInput.value;
+    document.getElementById('form-sell').reset();
+    sellKategoriInput.value = selectedMode;
+    sellSatuanSelect.value = 'pcs';
+    syncSellSatuanLabel();
+    sellStockInfo.classList.add('hidden');
+    sellJualPair.reset();
+    showToast('Penjualan berhasil disimpan');
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Simpan Penjualan';
+  }
+});
+
+// 8. Stock Screen Tabs, Search, Filters & Refresh
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+  });
+});
+
+searchInput.addEventListener('input', e => {
+  state.search = e.target.value;
+  renderItems();
+});
+
+categoryFilter.addEventListener('change', e => {
+  state.category = e.target.value;
+  renderItems();
+});
+
+historyFilterSelect.addEventListener('change', e => {
+  state.historyFilter = e.target.value;
+  renderHistory();
+});
+
+document.getElementById('btn-refresh').addEventListener('click', fetchFromSheets);
+
+// 9. Update Stock & Price Modal
+const updateBeliPair = bindPricePair({
+  qtyEl: document.getElementById('update-stok'),
+  unitEl: document.getElementById('update-harga'),
+  totalEl: document.getElementById('update-harga-total')
+});
+
+const updateJualPair = bindPricePair({
+  qtyEl: document.getElementById('update-stok'),
+  unitEl: document.getElementById('update-harga-jual'),
+  totalEl: document.getElementById('update-harga-jual-total')
+});
+
+itemListEl.addEventListener('click', e => {
+  const btn = e.target.closest('.btn-edit-item');
+  if (!btn) return;
+  const item = state.items.find(i => String(i.id) === String(btn.dataset.id));
+  if (!item) return;
+
+  const satuan = item.satuan || 'pcs';
+  const stok = Number(item.stok || 0);
+  const hargaBeli = Number(item.harga_beli || 0);
+  const hargaJual = Number(item.harga_jual || 0);
+
+  document.getElementById('update-id').value = item.id;
+  document.getElementById('update-item-name').textContent = `${item.nama} (${item.kategori || 'Online'})`;
+  document.getElementById('update-satuan').textContent = satuan;
+  document.getElementById('update-harga-satuan').textContent = satuan;
+  document.getElementById('update-harga-jual-satuan').textContent = satuan;
+  document.getElementById('update-stok').value = stok;
+  document.getElementById('update-harga').value = hargaBeli;
+  document.getElementById('update-harga-total').value = roundPrice(hargaBeli * stok);
+  document.getElementById('update-harga-jual').value = hargaJual;
+  document.getElementById('update-harga-jual-total').value = roundPrice(hargaJual * stok);
+  document.getElementById('update-catatan').value = '';
+  updateBeliPair.reset();
+  updateJualPair.reset();
+  openModal('modal-update');
+});
+
+document.getElementById('btn-stok-minus').addEventListener('click', () => {
+  const input = document.getElementById('update-stok');
+  input.value = Math.max(0, Number(input.value || 0) - 1);
+  input.dispatchEvent(new Event('input'));
+});
+
+document.getElementById('btn-stok-plus').addEventListener('click', () => {
+  const input = document.getElementById('update-stok');
+  input.value = Number(input.value || 0) + 1;
+  input.dispatchEvent(new Event('input'));
+});
+
+document.getElementById('form-update').addEventListener('submit', async e => {
+  e.preventDefault();
+  const id = document.getElementById('update-id').value;
+  const stokBaru = Number(document.getElementById('update-stok').value || 0);
+  const hargaBaru = Number(document.getElementById('update-harga').value || 0);
+  const hargaJualBaru = Number(document.getElementById('update-harga-jual').value || 0);
+  const catatanRaw = document.getElementById('update-catatan').value.trim();
+  const catatan = state.user ? `[${state.user}] ${catatanRaw}`.trim() : catatanRaw;
+
+  try {
+    if (state.gasUrl) {
+      await postToSheets({ action: 'update', id, stok: stokBaru, harga_beli: hargaBaru, harga_jual: hargaJualBaru, catatan });
+      await fetchFromSheets();
+    } else {
+      const item = state.items.find(i => String(i.id) === String(id));
+      if (!item) throw new Error('Barang tidak ditemukan');
+      const now = new Date().toISOString();
+      const stokLama = Number(item.stok || 0);
+      item.stok = stokBaru;
+      item.harga_beli = hargaBaru;
+      item.harga_jual = hargaJualBaru;
+      item.updated_at = now;
+
+      state.history.unshift({
+        timestamp: now,
+        item_id: id,
+        nama_barang: item.nama,
+        aksi: 'Update',
+        kategori: item.kategori || 'Online',
+        qty: stokBaru - stokLama,
+        stok_lama: stokLama,
+        stok_baru: stokBaru,
+        harga_satuan: hargaBaru,
+        harga_total: roundPrice(hargaBaru * stokBaru),
+        catatan: catatan || 'Koreksi stok/harga'
+      });
+
+      saveLocalData();
+      renderAll();
+    }
+    closeModal('modal-update');
+    showToast('Stok & harga diperbarui');
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+// Close Modals
+document.querySelectorAll('[data-close]').forEach(btn => {
+  btn.addEventListener('click', () => closeModal(btn.dataset.close));
+});
+
+// Export CSV
+document.getElementById('btn-export-csv').addEventListener('click', () => {
+  if (state.items.length === 0) {
+    showToast('Tidak ada data untuk diexport');
+    return;
+  }
+  const headers = ['id', 'kode', 'nama', 'kategori', 'satuan', 'stok', 'harga_beli', 'harga_jual', 'updated_at'];
+  const rows = state.items.map(item =>
+    headers.map(h => `"${String(item[h] ?? '').replace(/"/g, '""')}"`).join(',')
+  );
+  const csv = [headers.join(','), ...rows].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `stok-barang-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+// Service Worker
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+// App Boot Flow: Splash Screen -> Login (or Input if already logged in this session)
+updateSyncStatus();
+setTimeout(() => {
+  if (state.user) {
+    updateAccountUI();
+    showScreen('input');
+    fetchFromSheets();
+  } else {
+    showScreen('login');
+  }
+}, 1400);

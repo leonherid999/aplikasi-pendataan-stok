@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#ffffff">
+  <title>Pendataan Stok</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- 1. Splash Screen -->
+  <section id="screen-splash" class="screen screen-splash active" aria-label="Splash screen">
+    <div class="splash-content">
+      <div class="splash-mark" aria-hidden="true">
+        <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
+          <path d="m3.3 7 8.7 5 8.7-5"/>
+          <path d="M12 22V12"/>
+        </svg>
+      </div>
+      <h1>Pendataan Stok</h1>
+      <p class="splash-sub">Input stok &amp; harga beli barang</p>
+      <div class="splash-loader" aria-hidden="true">
+        <div class="splash-loader-bar"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. Login Screen -->
+  <section id="screen-login" class="screen screen-login" aria-label="Menu login">
+    <div class="login-card">
+      <div class="login-header">
+        <h1>Masuk</h1>
+        <p class="muted-text">Silakan login untuk mulai mendata stok barang</p>
+      </div>
+      <form id="form-login">
+        <label>
+          Username
+          <input type="text" id="login-username" required autocomplete="username" placeholder="Masukkan username">
+        </label>
+        <label>
+          Password / PIN
+          <input type="password" id="login-password" required autocomplete="current-password" placeholder="Masukkan password">
+        </label>
+        <p id="login-error" class="error-text hidden"></p>
+        <button type="submit" id="btn-login-submit" class="btn-primary btn-full">Masuk</button>
+      </form>
+      <div class="login-footer">
+        <button type="button" id="btn-open-change-password" class="btn-link">Ubah Password</button>
+        <p id="login-sheets-status" class="muted-text" style="margin-top: 10px;"></p>
+        <button type="button" id="btn-login-settings" class="btn-link btn-settings">Atur URL Google Sheets</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Main Screen: Input Barang -->
+  <section id="screen-input" class="screen" aria-label="Input barang">
+    <header class="app-header">
+      <div class="topbar">
+        <button id="btn-open-stock" class="btn-nav" type="button" aria-label="Buka Data Stok">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect width="7" height="7" x="3" y="3" rx="1"/>
+            <rect width="7" height="7" x="14" y="3" rx="1"/>
+            <rect width="7" height="7" x="14" y="14" rx="1"/>
+            <rect width="7" height="7" x="3" y="14" rx="1"/>
+          </svg>
+          <span>Data Stok</span>
+        </button>
+
+        <h1 class="topbar-title">Input Barang</h1>
+
+        <div class="topbar-right">
+          <button class="btn-icon btn-settings" type="button" aria-label="Pengaturan">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+            </svg>
+          </button>
+          <button class="btn-icon btn-account" type="button" aria-label="Akun">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="8" r="4"/>
+              <path d="M20 21a8 8 0 0 0-16 0"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <div class="sync-strip">
+        <span class="sync-dot" id="sync-dot"></span>
+        <span id="sync-status" class="status-text">Mode Lokal (Demo)</span>
+      </div>
+
+      <!-- Pemisah Transaksi: Pembelian / Penjualan -->
+      <div class="tx-switcher" role="tablist" aria-label="Jenis transaksi">
+        <button type="button" class="tx-tab active" data-tx="pembelian" role="tab" aria-selected="true">Pembelian</button>
+        <button type="button" class="tx-tab" data-tx="penjualan" role="tab" aria-selected="false">Penjualan</button>
+      </div>
+
+      <!-- Panel Pembelian (Barang Masuk) -->
+      <div id="panel-pembelian" class="panel-card tx-panel active">
+        <form id="form-buy">
+          <div class="field-group autocomplete-wrap">
+            <label for="buy-nama">
+              Nama Barang *
+              <input type="text" id="buy-nama" required autocomplete="off" placeholder="Ketik nama barang baru atau yang sudah ada">
+            </label>
+            <div id="buy-nama-suggestions" class="autocomplete-list hidden" role="listbox" aria-label="Saran nama barang"></div>
+          </div>
+          <p id="buy-existing-info" class="info-text hidden"></p>
+
+          <label>
+            Kode / SKU
+            <input type="text" id="buy-kode" placeholder="Opsional">
+          </label>
+
+          <div class="field-group">
+            <span class="field-label">Kategori Pembelian *</span>
+            <input type="hidden" id="buy-kategori" value="Online">
+            <div class="segmented-control" data-target="buy-kategori" role="radiogroup" aria-label="Pilih Online atau Offline">
+              <button type="button" class="seg-btn active" data-value="Online" aria-checked="true">Online</button>
+              <button type="button" class="seg-btn" data-value="Offline" aria-checked="false">Offline</button>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label>
+              Jumlah Barang *
+              <input type="number" id="buy-qty" inputmode="numeric" required min="1" step="1" placeholder="0">
+            </label>
+            <label>
+              Satuan *
+              <select id="buy-satuan" required>
+                <option value="pcs" selected>pcs</option>
+                <option value="kg">kg</option>
+                <option value="g">g</option>
+                <option value="lusin">lusin</option>
+                <option value="set">set</option>
+                <option value="pasang">pasang</option>
+                <option value="rol">rol</option>
+                <option value="m">m</option>
+                <option value="lembar">lembar</option>
+                <option value="liter">liter</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="form-row">
+            <label>
+              Harga Beli / <span id="buy-harga-satuan">pcs</span> (Rp) *
+              <input type="number" id="buy-harga" inputmode="decimal" required min="0" step="any" placeholder="0">
+            </label>
+            <label>
+              Harga Beli Total (Rp)
+              <input type="number" id="buy-harga-total" inputmode="decimal" min="0" step="any" placeholder="0">
+            </label>
+          </div>
+
+          <label>
+            Nama Toko / Tempat Beli
+            <input type="text" id="buy-toko" placeholder="Contoh: Toko Jaya / Tokopedia">
+          </label>
+
+          <label>
+            Catatan
+            <input type="text" id="buy-catatan" placeholder="Opsional">
+          </label>
+
+          <button type="submit" id="btn-submit-buy" class="btn-primary btn-full">Simpan Pembelian</button>
+        </form>
+      </div>
+
+      <!-- Panel Penjualan (Barang Keluar) -->
+      <div id="panel-penjualan" class="panel-card tx-panel">
+        <form id="form-sell">
+          <label>
+            Pilih Barang *
+            <select id="sell-item-id" required>
+              <option value="">-- Pilih barang dari stok --</option>
+            </select>
+          </label>
+          <p id="sell-stock-info" class="info-text hidden"></p>
+
+          <div class="field-group">
+            <span class="field-label">Kategori Penjualan *</span>
+            <input type="hidden" id="sell-kategori" value="Online">
+            <div class="segmented-control" data-target="sell-kategori" role="radiogroup" aria-label="Pilih Online atau Offline">
+              <button type="button" class="seg-btn active" data-value="Online" aria-checked="true">Online</button>
+              <button type="button" class="seg-btn" data-value="Offline" aria-checked="false">Offline</button>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label>
+              Jumlah Terjual *
+              <input type="number" id="sell-qty" inputmode="decimal" required min="1" step="any" placeholder="0">
+            </label>
+            <label>
+              Satuan *
+              <select id="sell-satuan" required>
+                <option value="pcs" selected>pcs</option>
+                <option value="kg">kg</option>
+                <option value="g">g</option>
+                <option value="lusin">lusin</option>
+                <option value="set">set</option>
+                <option value="pasang">pasang</option>
+                <option value="rol">rol</option>
+                <option value="m">m</option>
+                <option value="lembar">lembar</option>
+                <option value="liter">liter</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="form-row">
+            <label>
+              Harga Jual / <span id="sell-harga-satuan">pcs</span> (Rp) *
+              <input type="number" id="sell-harga" inputmode="decimal" required min="0" step="any" placeholder="0">
+            </label>
+            <label>
+              Harga Jual Total (Rp)
+              <input type="number" id="sell-harga-total" inputmode="decimal" min="0" step="any" placeholder="0">
+            </label>
+          </div>
+
+          <label>
+            Dijual Kemana
+            <input type="text" id="sell-tujuan" placeholder="Contoh: Pelanggan A / Shopee">
+          </label>
+
+          <label>
+            Catatan
+            <input type="text" id="sell-catatan" placeholder="Opsional">
+          </label>
+
+          <button type="submit" id="btn-submit-sell" class="btn-primary btn-full">Simpan Penjualan</button>
+        </form>
+      </div>
+
+      <div class="recent-section">
+        <div class="section-head">
+          <h2>Transaksi Terakhir</h2>
+          <button id="btn-see-all-stock" class="btn-link" type="button">Lihat Data Stok</button>
+        </div>
+        <div id="recent-list" class="card-list"></div>
+      </div>
+    </main>
+  </section>
+
+  <!-- 4. Stock Data Screen -->
+  <section id="screen-stock" class="screen" aria-label="Data stok">
+    <header class="app-header">
+      <div class="topbar">
+        <button id="btn-back-input" class="btn-nav" type="button" aria-label="Kembali ke Input Barang">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m15 18-6-6 6-6"/>
+          </svg>
+          <span>Input</span>
+        </button>
+
+        <h1 class="topbar-title">Data Stok</h1>
+
+        <div class="topbar-right">
+          <button class="btn-icon btn-settings" type="button" aria-label="Pengaturan">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+            </svg>
+          </button>
+          <button class="btn-icon btn-account" type="button" aria-label="Akun">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="8" r="4"/>
+              <path d="M20 21a8 8 0 0 0-16 0"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <nav class="tabs" aria-label="Tab data stok">
+        <button class="tab-btn active" data-tab="stok" type="button">Daftar Stok</button>
+        <button class="tab-btn" data-tab="riwayat" type="button">Riwayat</button>
+      </nav>
+    </header>
+
+    <main class="container">
+      <!-- Tab Daftar Stok -->
+      <div id="tab-stok" class="tab-panel active">
+        <div class="toolbar">
+          <input id="search-input" type="search" placeholder="Cari nama atau kode barang..." autocomplete="off">
+          <select id="category-filter" aria-label="Filter Online atau Offline">
+            <option value="">Semua</option>
+            <option value="Online">Online</option>
+            <option value="Offline">Offline</option>
+          </select>
+        </div>
+
+        <div class="summary-bar">
+          <span id="total-items">0 barang</span>
+          <button id="btn-refresh" class="btn-secondary" type="button">Sinkron</button>
+        </div>
+
+        <div id="item-list" class="card-list"></div>
+      </div>
+
+      <!-- Tab Riwayat -->
+      <div id="tab-riwayat" class="tab-panel">
+        <div class="toolbar">
+          <select id="history-filter" aria-label="Filter jenis transaksi">
+            <option value="">Semua Transaksi</option>
+            <option value="Pembelian">Pembelian</option>
+            <option value="Penjualan">Penjualan</option>
+            <option value="Update">Update Manual</option>
+          </select>
+          <button id="btn-export-csv" class="btn-secondary" type="button">Export CSV</button>
+        </div>
+        <div id="history-list" class="card-list"></div>
+      </div>
+    </main>
+  </section>
+
+  <!-- Modal Update Stok & Harga -->
+  <div id="modal-update" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-update-title">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="modal-update-title">Update Stok &amp; Harga</h2>
+        <button class="btn-close" data-close="modal-update" type="button">&times;</button>
+      </div>
+      <form id="form-update">
+        <input type="hidden" id="update-id">
+        <p id="update-item-name" class="item-highlight"></p>
+
+        <label>
+          Stok Saat Ini (<span id="update-satuan">pcs</span>)
+          <div class="stepper">
+            <button type="button" id="btn-stok-minus" class="btn-secondary">-1</button>
+            <input type="number" id="update-stok" inputmode="decimal" required min="0" step="any">
+            <button type="button" id="btn-stok-plus" class="btn-secondary">+1</button>
+          </div>
+        </label>
+
+        <div class="form-row">
+          <label>
+            Harga Beli / <span id="update-harga-satuan">pcs</span> (Rp)
+            <input type="number" id="update-harga" inputmode="decimal" required min="0" step="any">
+          </label>
+          <label>
+            Harga Beli Total (Rp)
+            <input type="number" id="update-harga-total" inputmode="decimal" min="0" step="any">
+          </label>
+        </div>
+
+        <div class="form-row">
+          <label>
+            Harga Jual / <span id="update-harga-jual-satuan">pcs</span> (Rp)
+            <input type="number" id="update-harga-jual" inputmode="decimal" required min="0" step="any">
+          </label>
+          <label>
+            Harga Jual Total (Rp)
+            <input type="number" id="update-harga-jual-total" inputmode="decimal" min="0" step="any">
+          </label>
+        </div>
+
+        <label>
+          Catatan (Opsional)
+          <input type="text" id="update-catatan" placeholder="Contoh: Restock supplier A">
+        </label>
+
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary" data-close="modal-update">Batal</button>
+          <button type="submit" class="btn-primary">Simpan Perubahan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Ubah Password -->
+  <div id="modal-change-password" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-cp-title">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="modal-cp-title">Ubah Password</h2>
+        <button class="btn-close" data-close="modal-change-password" type="button">&times;</button>
+      </div>
+      <form id="form-change-password">
+        <label>
+          Username *
+          <input type="text" id="cp-username" required autocomplete="username" placeholder="Masukkan username">
+        </label>
+        <label>
+          Password Lama *
+          <input type="password" id="cp-old-password" required autocomplete="current-password" placeholder="Masukkan password lama">
+        </label>
+        <label>
+          Password Baru *
+          <input type="password" id="cp-new-password" required autocomplete="new-password" placeholder="Masukkan password baru">
+        </label>
+        <label>
+          Konfirmasi Password Baru *
+          <input type="password" id="cp-confirm-password" required autocomplete="new-password" placeholder="Ulangi password baru">
+        </label>
+        <p id="cp-error" class="error-text hidden"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary" data-close="modal-change-password">Batal</button>
+          <button type="submit" id="btn-cp-submit" class="btn-primary">Simpan Password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Pengaturan -->
+  <div id="modal-settings" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-settings-title">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="modal-settings-title">Pengaturan</h2>
+        <button class="btn-close" data-close="modal-settings" type="button">&times;</button>
+      </div>
+
+      <p id="settings-sync-label" class="muted-text" style="margin-bottom: 14px;">Mode Lokal (Demo)</p>
+
+      <form id="form-settings">
+        <label>
+          URL Web App Google Apps Script
+          <input type="url" id="settings-gas-url" placeholder="https://script.google.com/macros/s/.../exec">
+        </label>
+        <p class="help-text">Kosongkan untuk mode lokal di browser ini. Isi URL Web App Google Apps Script agar data sinkron ke Google Sheets di semua device.</p>
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary" data-close="modal-settings">Tutup</button>
+          <button type="submit" class="btn-primary">Simpan URL</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Akun (User) -->
+  <div id="modal-account" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-account-title">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="modal-account-title">Akun Pengguna</h2>
+        <button class="btn-close" data-close="modal-account" type="button">&times;</button>
+      </div>
+
+      <div class="account-box">
+        <div class="account-avatar" id="account-initial">U</div>
+        <div>
+          <div id="account-username" class="account-name">User</div>
+          <div class="muted-text">Sedang aktif</div>
+        </div>
+      </div>
+
+      <div class="account-footer">
+        <button type="button" id="btn-logout" class="btn-danger-outline btn-full">Keluar (Logout)</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,256 @@
+/**
+ * Google Apps Script Backend for Aplikasi Pendataan Stok
+ * Supports Pembelian (purchase), Penjualan (sale), and manual Update.
+ * Deploy as Web App: Execute as "Me", Who has access "Anyone"
+ */
+
+const SHEET_ITEMS = 'Barang';
+const SHEET_HISTORY = 'Riwayat';
+const SHEET_USERS = 'User';
+
+const ITEM_HEADERS = ['id', 'kode', 'nama', 'kategori', 'satuan', 'stok', 'harga_beli', 'harga_jual', 'updated_at'];
+const HISTORY_HEADERS = ['timestamp', 'item_id', 'nama_barang', 'aksi', 'kategori', 'toko_tujuan', 'qty', 'stok_lama', 'stok_baru', 'harga_satuan', 'harga_total', 'catatan'];
+const USER_HEADERS = ['user', 'password'];
+
+function getOrCreateSheet(ss, name, headers) {
+  let sheet = ss.getSheetByName(name);
+  if (!sheet) {
+    sheet = ss.insertSheet(name);
+    sheet.appendRow(headers);
+    sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+/**
+ * Jalankan fungsi ini sekali dari editor Apps Script (opsional)
+ * untuk langsung membuat tab Barang & Riwayat beserta header-nya.
+ */
+function setupSheets() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  getOrCreateSheet(ss, SHEET_ITEMS, ITEM_HEADERS);
+  getOrCreateSheet(ss, SHEET_HISTORY, HISTORY_HEADERS);
+  getOrCreateSheet(ss, SHEET_USERS, USER_HEADERS);
+}
+
+function jsonResponse(data) {
+  return ContentService
+    .createTextOutput(JSON.stringify(data))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function sheetToObjects(sheet, headers) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) return [];
+  const values = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
+  return values.map(row => {
+    const obj = {};
+    headers.forEach((h, i) => {
+      obj[h] = row[i];
+    });
+    return obj;
+  });
+}
+
+function doGet() {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const itemSheet = getOrCreateSheet(ss, SHEET_ITEMS, ITEM_HEADERS);
+    const historySheet = getOrCreateSheet(ss, SHEET_HISTORY, HISTORY_HEADERS);
+
+    const items = sheetToObjects(itemSheet, ITEM_HEADERS);
+    const history = sheetToObjects(historySheet, HISTORY_HEADERS).reverse().slice(0, 150);
+
+    return jsonResponse({ ok: true, items: items, history: history });
+  } catch (err) {
+    return jsonResponse({ ok: false, error: err.message });
+  }
+}
+
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(10000);
+    const payload = JSON.parse(e.postData.contents);
+    const action = payload.action;
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const itemSheet = getOrCreateSheet(ss, SHEET_ITEMS, ITEM_HEADERS);
+    const historySheet = getOrCreateSheet(ss, SHEET_HISTORY, HISTORY_HEADERS);
+    const userSheet = getOrCreateSheet(ss, SHEET_USERS, USER_HEADERS);
+    const now = new Date().toISOString();
+
+    if (action === 'login') {
+      const username = String(payload.username || '').trim();
+      const password = String(payload.password || '').trim();
+      if (!username || !password) {
+        return jsonResponse({ ok: false, error: 'Username dan password wajib diisi.' });
+      }
+
+      const lastUserRow = userSheet.getLastRow();
+      if (lastUserRow <= 1) {
+        return jsonResponse({ ok: false, error: 'Belum ada akun di sheet User. Silakan isi tabel user & password terlebih dahulu.' });
+      }
+
+      const rows = userSheet.getRange(2, 1, lastUserRow - 1, 2).getValues();
+      for (let i = 0; i < rows.length; i++) {
+        const sheetUser = String(rows[i][0] || '').trim();
+        const sheetPass = String(rows[i][1] || '').trim();
+        if (sheetUser && sheetUser.toLowerCase() === username.toLowerCase() && sheetPass === password) {
+          return jsonResponse({ ok: true, user: sheetUser });
+        }
+      }
+
+      return jsonResponse({ ok: false, error: 'Username atau password salah.' });
+    }
+
+    if (action === 'change_password') {
+      const username = String(payload.username || '').trim();
+      const oldPassword = String(payload.old_password || '').trim();
+      const newPassword = String(payload.new_password || '').trim();
+
+      if (!username || !oldPassword || !newPassword) {
+        return jsonResponse({ ok: false, error: 'Username, password lama, dan password baru wajib diisi.' });
+      }
+
+      const lastUserRow = userSheet.getLastRow();
+      if (lastUserRow <= 1) {
+        return jsonResponse({ ok: false, error: 'Belum ada akun di sheet User.' });
+      }
+
+      const rows = userSheet.getRange(2, 1, lastUserRow - 1, 2).getValues();
+      for (let i = 0; i < rows.length; i++) {
+        const sheetUser = String(rows[i][0] || '').trim();
+        const sheetPass = String(rows[i][1] || '').trim();
+        if (sheetUser && sheetUser.toLowerCase() === username.toLowerCase() && sheetPass === oldPassword) {
+          userSheet.getRange(i + 2, 2).setValue(newPassword);
+          return jsonResponse({ ok: true });
+        }
+      }
+
+      return jsonResponse({ ok: false, error: 'Username atau password lama salah.' });
+    }
+
+    if (action === 'purchase' || action === 'add') {
+      const nama = String(payload.nama || '').trim();
+      const kode = String(payload.kode || '').trim();
+      const kategori = String(payload.kategori || 'Online').trim();
+      const tokoTujuan = String(payload.toko_tujuan || '').trim();
+      const satuan = String(payload.satuan || 'pcs').trim();
+      const qty = Number(payload.qty !== undefined ? payload.qty : (payload.stok || 0));
+      const hargaBeli = Number(payload.harga_beli || 0);
+      const hargaTotal = Number(payload.harga_total !== undefined ? payload.harga_total : (hargaBeli * qty));
+
+      if (!nama) return jsonResponse({ ok: false, error: 'Nama barang wajib diisi.' });
+      if (qty < 0) return jsonResponse({ ok: false, error: 'Jumlah barang tidak valid.' });
+
+      const lastRow = itemSheet.getLastRow();
+      let foundRow = -1;
+      let existingRow = null;
+
+      if (lastRow > 1) {
+        const rows = itemSheet.getRange(2, 1, lastRow - 1, ITEM_HEADERS.length).getValues();
+        for (let i = 0; i < rows.length; i++) {
+          if (String(rows[i][2]).trim().toLowerCase() === nama.toLowerCase()) {
+            foundRow = i + 2;
+            existingRow = rows[i];
+            break;
+          }
+        }
+      }
+
+      if (foundRow !== -1) {
+        const id = String(existingRow[0]);
+        const stokLama = Number(existingRow[5] || 0);
+        const stokBaru = stokLama + qty;
+
+        if (kode) itemSheet.getRange(foundRow, 2).setValue(kode);
+        itemSheet.getRange(foundRow, 4).setValue(kategori);
+        itemSheet.getRange(foundRow, 5).setValue(satuan);
+        itemSheet.getRange(foundRow, 6).setValue(stokBaru);
+        itemSheet.getRange(foundRow, 7).setValue(hargaBeli);
+        itemSheet.getRange(foundRow, 9).setValue(now);
+
+        historySheet.appendRow([now, id, nama, 'Pembelian', kategori, tokoTujuan, qty, stokLama, stokBaru, hargaBeli, hargaTotal, payload.catatan || '']);
+        return jsonResponse({ ok: true, id: id });
+      } else {
+        const id = 'BRG-' + Date.now();
+        itemSheet.appendRow([id, kode, nama, kategori, satuan, qty, hargaBeli, 0, now]);
+        historySheet.appendRow([now, id, nama, 'Pembelian', kategori, tokoTujuan, qty, 0, qty, hargaBeli, hargaTotal, payload.catatan || '']);
+        return jsonResponse({ ok: true, id: id });
+      }
+    }
+
+    if (action === 'sale') {
+      const id = String(payload.id || '');
+      const kategori = String(payload.kategori || 'Online').trim();
+      const tokoTujuan = String(payload.toko_tujuan || '').trim();
+      const qty = Number(payload.qty || 0);
+      const hargaJual = Number(payload.harga_jual || 0);
+      const hargaTotal = Number(payload.harga_total !== undefined ? payload.harga_total : (hargaJual * qty));
+
+      if (!id) return jsonResponse({ ok: false, error: 'Barang wajib dipilih.' });
+      if (qty <= 0) return jsonResponse({ ok: false, error: 'Jumlah terjual harus lebih dari 0.' });
+
+      const lastRow = itemSheet.getLastRow();
+      if (lastRow <= 1) return jsonResponse({ ok: false, error: 'Data barang kosong.' });
+
+      const ids = itemSheet.getRange(2, 1, lastRow - 1, 1).getValues().map(r => String(r[0]));
+      const rowIndex = ids.indexOf(id);
+      if (rowIndex === -1) return jsonResponse({ ok: false, error: 'Barang tidak ditemukan.' });
+
+      const sheetRow = rowIndex + 2;
+      const currentRow = itemSheet.getRange(sheetRow, 1, 1, ITEM_HEADERS.length).getValues()[0];
+      const nama = currentRow[2];
+      const stokLama = Number(currentRow[5] || 0);
+
+      if (qty > stokLama) {
+        return jsonResponse({ ok: false, error: 'Stok tidak mencukupi. Tersedia: ' + stokLama });
+      }
+
+      const stokBaru = Math.round((stokLama - qty) * 100) / 100;
+      itemSheet.getRange(sheetRow, 6).setValue(stokBaru);
+      itemSheet.getRange(sheetRow, 8).setValue(hargaJual);
+      itemSheet.getRange(sheetRow, 9).setValue(now);
+
+      historySheet.appendRow([now, id, nama, 'Penjualan', kategori, tokoTujuan, qty, stokLama, stokBaru, hargaJual, hargaTotal, payload.catatan || '']);
+      return jsonResponse({ ok: true });
+    }
+
+    if (action === 'update') {
+      const id = String(payload.id || '');
+      const lastRow = itemSheet.getLastRow();
+      if (lastRow <= 1) return jsonResponse({ ok: false, error: 'Data barang kosong.' });
+
+      const ids = itemSheet.getRange(2, 1, lastRow - 1, 1).getValues().map(r => String(r[0]));
+      const rowIndex = ids.indexOf(id);
+      if (rowIndex === -1) return jsonResponse({ ok: false, error: 'Barang tidak ditemukan.' });
+
+      const sheetRow = rowIndex + 2;
+      const currentRow = itemSheet.getRange(sheetRow, 1, 1, ITEM_HEADERS.length).getValues()[0];
+      const nama = currentRow[2];
+      const kategori = currentRow[3] || 'Online';
+      const stokLama = Number(currentRow[5] || 0);
+      const hargaLama = Number(currentRow[6] || 0);
+      const hargaJualLama = Number(currentRow[7] || 0);
+
+      const stokBaru = payload.stok !== undefined ? Number(payload.stok) : stokLama;
+      const hargaBaru = payload.harga_beli !== undefined ? Number(payload.harga_beli) : hargaLama;
+      const hargaJualBaru = payload.harga_jual !== undefined ? Number(payload.harga_jual) : hargaJualLama;
+
+      itemSheet.getRange(sheetRow, 6).setValue(stokBaru);
+      itemSheet.getRange(sheetRow, 7).setValue(hargaBaru);
+      itemSheet.getRange(sheetRow, 8).setValue(hargaJualBaru);
+      itemSheet.getRange(sheetRow, 9).setValue(now);
+
+      historySheet.appendRow([now, id, nama, 'Update', kategori, '', stokBaru - stokLama, stokLama, stokBaru, hargaBaru, hargaBaru * stokBaru, payload.catatan || 'Koreksi stok/harga']);
+      return jsonResponse({ ok: true });
+    }
+
+    return jsonResponse({ ok: false, error: 'Aksi tidak dikenal: ' + action });
+  } catch (err) {
+    return jsonResponse({ ok: false, error: err.message });
+  } finally {
+    lock.releaseLock();
+  }
+}
