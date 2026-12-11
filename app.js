@@ -5,6 +5,7 @@ const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbwXiJ_QfbOE4lFI
 const STORAGE_KEY_URL = 'stok_gas_url';
 const STORAGE_KEY_ITEMS = 'stok_local_items';
 const STORAGE_KEY_HISTORY = 'stok_local_history';
+const STORAGE_KEY_THEME = 'stok_theme';
 const SESSION_KEY_USER = 'stok_logged_user';
 
 const state = {
@@ -1088,6 +1089,43 @@ document.getElementById('btn-export-csv').addEventListener('click', () => {
   a.click();
   URL.revokeObjectURL(url);
 });
+
+// Theme (Light / Night Mode)
+const metaThemeColor = document.getElementById('meta-theme-color');
+const settingsThemeBtn = document.getElementById('btn-settings-theme');
+
+function applyTheme(theme) {
+  const isDark = theme === 'dark';
+  document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+  localStorage.setItem(STORAGE_KEY_THEME, isDark ? 'dark' : 'light');
+  if (metaThemeColor) {
+    metaThemeColor.setAttribute('content', isDark ? '#1f2937' : '#ffffff');
+  }
+  if (settingsThemeBtn) {
+    settingsThemeBtn.setAttribute('aria-checked', String(isDark));
+  }
+  document.querySelectorAll('.btn-theme-toggle').forEach(btn => {
+    const moon = btn.querySelector('.icon-moon');
+    const sun = btn.querySelector('.icon-sun');
+    if (moon) moon.classList.toggle('hidden', isDark);
+    if (sun) sun.classList.toggle('hidden', !isDark);
+  });
+}
+
+function toggleTheme() {
+  const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  applyTheme(current === 'dark' ? 'light' : 'dark');
+}
+
+if (settingsThemeBtn) {
+  settingsThemeBtn.addEventListener('click', toggleTheme);
+}
+
+document.querySelectorAll('.btn-theme-toggle').forEach(btn => {
+  btn.addEventListener('click', toggleTheme);
+});
+
+applyTheme(localStorage.getItem(STORAGE_KEY_THEME) || 'light');
 
 // Service Worker
 if ('serviceWorker' in navigator) {

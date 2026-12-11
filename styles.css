@@ -1,4 +1,5 @@
 :root {
+  --outer-bg: #e5e7eb;
   --bg: #f6f7f9;
   --surface: #ffffff;
   --text: #111827;
@@ -8,6 +9,25 @@
   --primary-hover: #1d4ed8;
   --success: #15803d;
   --danger: #b91c1c;
+  --danger-border: #fecaca;
+  --toast-bg: #111827;
+  --toast-text: #ffffff;
+}
+
+[data-theme="dark"] {
+  --outer-bg: #0b0f17;
+  --bg: #111827;
+  --surface: #1f2937;
+  --text: #f3f4f6;
+  --muted: #9ca3af;
+  --border: #374151;
+  --primary: #3b82f6;
+  --primary-hover: #2563eb;
+  --success: #4ade80;
+  --danger: #f87171;
+  --danger-border: #7f1d1d;
+  --toast-bg: #f3f4f6;
+  --toast-text: #111827;
 }
 
 * {
@@ -17,13 +37,21 @@
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background: #e5e7eb;
+  font-family: 'Comfortaa', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--outer-bg);
   color: var(--text);
   line-height: 1.45;
   -webkit-tap-highlight-color: transparent;
   min-height: 100dvh;
   overscroll-behavior-y: contain;
+}
+
+button, input, select {
+  font-family: inherit;
+}
+
+.hidden {
+  display: none !important;
 }
 
 /* Mobile-first App Shell (full width on HP, 430px phone frame on desktop) */
@@ -63,16 +91,33 @@ body {
   width: 100%;
 }
 
-.splash-mark {
-  width: 72px;
-  height: 72px;
-  margin: 0 auto 16px;
-  border-radius: 18px;
-  background: #eff6ff;
-  color: var(--primary);
+/* Brand Logo & Night Mode White Shadow */
+.brand-logo {
+  display: block;
+  object-fit: contain;
+  transition: filter 0.25s ease;
+}
+
+[data-theme="dark"] .brand-logo {
+  filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.85)) drop-shadow(0 0 2px rgba(255, 255, 255, 0.95));
+}
+
+.splash-logo {
+  width: 112px;
+  height: 112px;
+  margin: 0 auto 14px;
+}
+
+.login-top-row {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.login-logo {
+  width: 68px;
+  height: 68px;
 }
 
 .splash-content h1 {
@@ -527,7 +572,7 @@ input:focus, select:focus {
 .btn-danger-outline {
   background: var(--surface);
   color: var(--danger);
-  border: 1px solid #fecaca;
+  border: 1px solid var(--danger-border);
 }
 
 .btn-full {
@@ -769,13 +814,64 @@ input:focus, select:focus {
   border-top: 1px solid var(--border);
 }
 
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.setting-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.setting-divider {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 14px 0;
+}
+
+.toggle-switch {
+  width: 50px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  padding: 2px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  transition: background 0.2s ease, border-color 0.2s ease;
+  flex-shrink: 0;
+}
+
+.toggle-switch[aria-checked="true"] {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.toggle-knob {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: transform 0.2s ease;
+}
+
+.toggle-switch[aria-checked="true"] .toggle-knob {
+  transform: translateX(22px);
+}
+
 .toast {
   position: fixed;
   bottom: calc(20px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
-  background: var(--text);
-  color: #ffffff;
+  background: var(--toast-bg);
+  color: var(--toast-text);
   padding: 10px 16px;
   border-radius: 10px;
   font-size: 0.88rem;
