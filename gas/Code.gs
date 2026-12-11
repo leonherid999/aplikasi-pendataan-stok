@@ -7,10 +7,12 @@
 const SHEET_ITEMS = 'Barang';
 const SHEET_HISTORY = 'Riwayat';
 const SHEET_USERS = 'User';
+const SHEET_AUTH_LOG = 'Log Login';
 
 const ITEM_HEADERS = ['id', 'kode', 'nama', 'kategori', 'satuan', 'stok', 'harga_beli', 'harga_jual', 'updated_at'];
 const HISTORY_HEADERS = ['timestamp', 'item_id', 'nama_barang', 'aksi', 'kategori', 'toko_tujuan', 'qty', 'stok_lama', 'stok_baru', 'harga_satuan', 'harga_total', 'catatan'];
 const USER_HEADERS = ['user', 'password'];
+const AUTH_LOG_HEADERS = ['timestamp', 'user', 'aksi', 'device', 'keterangan'];
 
 function getOrCreateSheet(ss, name, headers) {
   let sheet = ss.getSheetByName(name);
@@ -32,6 +34,7 @@ function setupSheets() {
   getOrCreateSheet(ss, SHEET_ITEMS, ITEM_HEADERS);
   getOrCreateSheet(ss, SHEET_HISTORY, HISTORY_HEADERS);
   getOrCreateSheet(ss, SHEET_USERS, USER_HEADERS);
+  getOrCreateSheet(ss, SHEET_AUTH_LOG, AUTH_LOG_HEADERS);
 }
 
 function jsonResponse(data) {
@@ -78,11 +81,14 @@ function doPost(e) {
     const itemSheet = getOrCreateSheet(ss, SHEET_ITEMS, ITEM_HEADERS);
     const historySheet = getOrCreateSheet(ss, SHEET_HISTORY, HISTORY_HEADERS);
     const userSheet = getOrCreateSheet(ss, SHEET_USERS, USER_HEADERS);
+    const authLogSheet = getOrCreateSheet(ss, SHEET_AUTH_LOG, AUTH_LOG_HEADERS);
     const now = new Date().toISOString();
+    const waktuWib = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd HH:mm:ss');
 
     if (action === 'login') {
       const username = String(payload.username || '').trim();
       const password = String(payload.password || '').trim();
+      const device = String(payload.device || '').trim();
       if (!username || !password) {
         return jsonResponse({ ok: false, error: 'Username dan password wajib diisi.' });
       }
@@ -97,11 +103,21 @@ function doPost(e) {
         const sheetUser = String(rows[i][0] || '').trim();
         const sheetPass = String(rows[i][1] || '').trim();
         if (sheetUser && sheetUser.toLowerCase() === username.toLowerCase() && sheetPass === password) {
+          authLogSheet.appendRow([waktuWib, sheetUser, 'Login', device, 'Login berhasil']);
           return jsonResponse({ ok: true, user: sheetUser });
         }
       }
 
       return jsonResponse({ ok: false, error: 'Username atau password salah.' });
+    }
+
+    if (action === 'logout') {
+      const username = String(payload.username || '').trim();
+      const device = String(payload.device || '').trim();
+      if (username) {
+        authLogSheet.appendRow([waktuWib, username, 'Logout', device, 'Logout oleh user']);
+      }
+      return jsonResponse({ ok: true });
     }
 
     if (action === 'change_password') {

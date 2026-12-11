@@ -385,6 +385,24 @@ function renderAll() {
   renderHistory();
 }
 
+function getDeviceLabel() {
+  const ua = navigator.userAgent || '';
+  let os = 'Unknown';
+  if (/Android/i.test(ua)) os = 'Android';
+  else if (/iPhone|iPad|iPod/i.test(ua)) os = 'iOS';
+  else if (/Windows/i.test(ua)) os = 'Windows';
+  else if (/Mac/i.test(ua)) os = 'macOS';
+  else if (/Linux/i.test(ua)) os = 'Linux';
+
+  let browser = 'Browser';
+  if (/Edg/i.test(ua)) browser = 'Edge';
+  else if (/Chrome/i.test(ua)) browser = 'Chrome';
+  else if (/Safari/i.test(ua)) browser = 'Safari';
+  else if (/Firefox/i.test(ua)) browser = 'Firefox';
+
+  return `${os} / ${browser}`;
+}
+
 // 1. Login Handler (strictly validated against Google Sheets 'User' tab)
 document.getElementById('form-login').addEventListener('submit', async e => {
   e.preventDefault();
@@ -410,7 +428,7 @@ document.getElementById('form-login').addEventListener('submit', async e => {
   submitBtn.textContent = 'Memeriksa...';
 
   try {
-    const res = await postToSheets({ action: 'login', username, password });
+    const res = await postToSheets({ action: 'login', username, password, device: getDeviceLabel() });
     const loggedUser = res.user || username;
     state.user = loggedUser;
     sessionStorage.setItem(SESSION_KEY_USER, loggedUser);
@@ -572,13 +590,28 @@ document.getElementById('form-settings').addEventListener('submit', e => {
   showToast('Pengaturan URL disimpan');
 });
 
-document.getElementById('btn-logout').addEventListener('click', () => {
+document.getElementById('btn-logout').addEventListener('click', async () => {
+  const logoutBtn = document.getElementById('btn-logout');
+  const currentUser = state.user;
+  logoutBtn.disabled = true;
+  logoutBtn.textContent = 'Keluar...';
+
+  if (state.gasUrl && currentUser) {
+    try {
+      await postToSheets({ action: 'logout', username: currentUser, device: getDeviceLabel() });
+    } catch {
+      // Tetap lanjut logout meski jaringan terputus
+    }
+  }
+
   state.user = '';
   sessionStorage.removeItem(SESSION_KEY_USER);
   document.getElementById('form-login').reset();
   closeModal('modal-account');
   showScreen('login');
   showToast('Berhasil keluar');
+  logoutBtn.disabled = false;
+  logoutBtn.textContent = 'Keluar (Logout)';
 });
 
 // 6. Pembelian Form Logic
