@@ -1,9 +1,9 @@
-const CACHE_NAME = 'stok-app-v5';
+const CACHE_NAME = 'stok-app-v6';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css',
-  './app.js',
+  './styles.css?v=6',
+  './app.js?v=6',
   './manifest.json',
   './logo.png',
   './icon.svg'

@@ -13,14 +13,14 @@
   <link rel="icon" href="logo.png" type="image/png">
   <link rel="apple-touch-icon" href="logo.png">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
 
   <!-- 1. Splash Screen -->
   <section id="screen-splash" class="screen screen-splash active" aria-label="Splash screen">
     <div class="splash-content">
-      <img src="logo.png" alt="Logo" class="brand-logo splash-logo">
+      <img src="logo.png" alt="Logo" width="96" height="96" class="brand-logo splash-logo">
       <h1>Pendataan Stok</h1>
       <p class="splash-sub">Input stok &amp; harga beli barang</p>
       <div class="splash-loader" aria-hidden="true">
@@ -33,7 +33,7 @@
   <section id="screen-login" class="screen screen-login" aria-label="Menu login">
     <div class="login-card">
       <div class="login-top-row">
-        <img src="logo.png" alt="Logo" class="brand-logo login-logo">
+        <img src="logo.png" alt="Logo" width="56" height="56" class="brand-logo login-logo">
         <button type="button" class="btn-icon btn-theme-toggle" aria-label="Ubah Mode Malam" title="Mode Malam">
           <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
@@ -493,6 +493,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

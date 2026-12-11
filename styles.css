@@ -107,8 +107,10 @@ button, input, select {
 }
 
 .splash-logo {
-  width: 112px;
-  height: 112px;
+  width: 96px;
+  height: 96px;
+  max-width: 96px;
+  max-height: 96px;
   margin: 0 auto 14px;
 }
 
@@ -120,8 +122,10 @@ button, input, select {
 }
 
 .login-logo {
-  width: 68px;
-  height: 68px;
+  width: 56px;
+  height: 56px;
+  max-width: 56px;
+  max-height: 56px;
 }
 
 .splash-content h1 {
