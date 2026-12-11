@@ -5,17 +5,24 @@ const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbwXiJ_QfbOE4lFI
 const STORAGE_KEY_URL = 'stok_gas_url';
 const STORAGE_KEY_ITEMS = 'stok_local_items';
 const STORAGE_KEY_HISTORY = 'stok_local_history';
+const STORAGE_KEY_DOCS = 'stok_local_docs';
+const STORAGE_KEY_COMPANY_NAME = 'stok_company_name';
+const STORAGE_KEY_COMPANY_ADDR = 'stok_company_addr';
 const STORAGE_KEY_THEME = 'stok_theme';
 const SESSION_KEY_USER = 'stok_logged_user';
 
 const state = {
   user: sessionStorage.getItem(SESSION_KEY_USER) || '',
   gasUrl: localStorage.getItem(STORAGE_KEY_URL) || DEFAULT_GAS_URL,
+  companyName: localStorage.getItem(STORAGE_KEY_COMPANY_NAME) || 'Pendataan Stok',
+  companyAddr: localStorage.getItem(STORAGE_KEY_COMPANY_ADDR) || '',
   items: [],
   history: [],
+  documents: [],
   search: '',
   category: '',
-  historyFilter: ''
+  historyFilter: '',
+  docFilter: ''
 };
 
 // Screens
@@ -40,10 +47,12 @@ const toastEl = document.getElementById('toast');
 const recentListEl = document.getElementById('recent-list');
 const itemListEl = document.getElementById('item-list');
 const historyListEl = document.getElementById('history-list');
+const docListEl = document.getElementById('doc-list');
 const totalItemsEl = document.getElementById('total-items');
 const searchInput = document.getElementById('search-input');
 const categoryFilter = document.getElementById('category-filter');
 const historyFilterSelect = document.getElementById('history-filter');
+const docFilterSelect = document.getElementById('doc-filter');
 
 // Pembelian Elements
 const buyNamaInput = document.getElementById('buy-nama');
@@ -154,15 +163,18 @@ function loadLocalData() {
   try {
     state.items = JSON.parse(localStorage.getItem(STORAGE_KEY_ITEMS) || '[]');
     state.history = JSON.parse(localStorage.getItem(STORAGE_KEY_HISTORY) || '[]');
+    state.documents = JSON.parse(localStorage.getItem(STORAGE_KEY_DOCS) || '[]');
   } catch {
     state.items = [];
     state.history = [];
+    state.documents = [];
   }
 }
 
 function saveLocalData() {
   localStorage.setItem(STORAGE_KEY_ITEMS, JSON.stringify(state.items));
   localStorage.setItem(STORAGE_KEY_HISTORY, JSON.stringify(state.history));
+  localStorage.setItem(STORAGE_KEY_DOCS, JSON.stringify(state.documents));
 }
 
 async function fetchFromSheets() {
@@ -180,6 +192,7 @@ async function fetchFromSheets() {
     if (!data.ok) throw new Error(data.error || 'Gagal memuat data');
     state.items = data.items || [];
     state.history = data.history || [];
+    state.documents = data.documents || [];
     saveLocalData();
     updateSyncStatus();
     renderAll();
@@ -378,11 +391,48 @@ function renderHistory() {
   historyListEl.innerHTML = filtered.map(renderHistoryCard).join('');
 }
 
+function renderDocuments() {
+  if (!docListEl) return;
+  const filtered = state.documents.filter(d => !state.docFilter || String(d.jenis) === state.docFilter);
+  if (filtered.length === 0) {
+    docListEl.innerHTML = '<div class="empty-state">Belum ada Surat Jalan atau Purchase Order.</div>';
+    return;
+  }
+
+  docListEl.innerHTML = filtered.map(doc => {
+    const isPO = String(doc.jenis) === 'PO';
+    const label = isPO ? 'Purchase Order' : 'Surat Jalan';
+    const labelClass = isPO ? 'tx-buy' : 'tx-sell';
+    let itemCount = 0;
+    try {
+      const parsed = typeof doc.items_json === 'string' ? JSON.parse(doc.items_json) : (doc.items_json || []);
+      itemCount = parsed.length;
+    } catch {
+      itemCount = 0;
+    }
+    const totalInfo = isPO ? `<span>Total: ${formatRupiah(doc.total_harga)}</span>` : '';
+    return `
+      <div class="card">
+        <div class="card-main">
+          <div class="card-title"><span class="${labelClass}">${label}</span> - ${escapeHtml(doc.no_dokumen)}</div>
+          <div class="card-meta">${escapeHtml(doc.tanggal)} | ${escapeHtml(doc.pihak)}</div>
+          <div class="card-stats">
+            <span>${itemCount} item</span>
+            ${totalInfo}
+          </div>
+        </div>
+        <button class="btn-secondary btn-preview-doc" data-no="${escapeHtml(doc.no_dokumen)}" type="button">PDF</button>
+      </div>
+    `;
+  }).join('');
+}
+
 function renderAll() {
   renderItemOptions();
   renderRecent();
   renderItems();
   renderHistory();
+  renderDocuments();
 }
 
 function getDeviceLabel() {
@@ -560,6 +610,8 @@ document.querySelectorAll('.segmented-control').forEach(group => {
 // 5. Settings Modal & Account Modal (separated)
 document.querySelectorAll('.btn-settings').forEach(btn => {
   btn.addEventListener('click', () => {
+    document.getElementById('settings-company-name').value = state.companyName === 'Pendataan Stok' ? '' : state.companyName;
+    document.getElementById('settings-company-addr').value = state.companyAddr;
     document.getElementById('settings-gas-url').value = state.gasUrl;
     openModal('modal-settings');
   });
@@ -574,6 +626,13 @@ document.querySelectorAll('.btn-account').forEach(btn => {
 
 document.getElementById('form-settings').addEventListener('submit', e => {
   e.preventDefault();
+  const compName = document.getElementById('settings-company-name').value.trim();
+  const compAddr = document.getElementById('settings-company-addr').value.trim();
+  state.companyName = compName || 'Pendataan Stok';
+  state.companyAddr = compAddr;
+  localStorage.setItem(STORAGE_KEY_COMPANY_NAME, state.companyName);
+  localStorage.setItem(STORAGE_KEY_COMPANY_ADDR, state.companyAddr);
+
   const inputUrl = document.getElementById('settings-gas-url').value.trim();
   if (inputUrl) {
     localStorage.setItem(STORAGE_KEY_URL, inputUrl);
@@ -587,7 +646,7 @@ document.getElementById('form-settings').addEventListener('submit', e => {
   if (state.user) {
     fetchFromSheets();
   }
-  showToast('Pengaturan URL disimpan');
+  showToast('Pengaturan disimpan');
 });
 
 document.getElementById('btn-logout').addEventListener('click', async () => {
@@ -1143,6 +1202,379 @@ document.getElementById('btn-delete-item').addEventListener('click', async () =>
     showToast(err.message || 'Gagal menghapus barang');
   } finally {
     delBtn.disabled = false;
+  }
+});
+
+// 10. Surat Jalan & Purchase Order (SJ & PO)
+const docItemsContainer = document.getElementById('doc-items-container');
+const docJenisInput = document.getElementById('doc-jenis');
+const docTotalWrap = document.getElementById('doc-total-wrap');
+const docTotalValueEl = document.getElementById('doc-total-value');
+const docStockWarningEl = document.getElementById('doc-stock-warning');
+
+function updateDocTotal() {
+  if (docJenisInput.value !== 'PO') return;
+  let total = 0;
+  docItemsContainer.querySelectorAll('.doc-item-row').forEach(row => {
+    const qty = Number(row.querySelector('.doc-row-qty').value || 0);
+    const harga = Number(row.querySelector('.doc-row-harga')?.value || 0);
+    total += qty * harga;
+  });
+  docTotalValueEl.textContent = formatRupiah(roundPrice(total));
+}
+
+function addDocRow(jenis) {
+  const isPO = jenis === 'PO';
+  const row = document.createElement('div');
+  row.className = 'doc-item-row';
+
+  const options = ['<option value="">-- Pilih barang --</option>']
+    .concat(state.items.map(item =>
+      `<option value="${escapeHtml(item.id)}">${escapeHtml(item.nama)} (Stok: ${Number(item.stok || 0)} ${escapeHtml(item.satuan || 'pcs')})</option>`
+    )).join('');
+
+  row.innerHTML = `
+    <div class="doc-item-top">
+      <select class="doc-row-item" required>${options}</select>
+      <button type="button" class="btn-remove-row" aria-label="Hapus baris">&times;</button>
+    </div>
+    <div class="doc-item-subrow ${isPO ? 'po-mode' : ''}">
+      <input type="number" class="doc-row-qty" inputmode="decimal" min="0.01" step="any" required placeholder="Jumlah">
+      <input type="text" class="doc-row-satuan" placeholder="Satuan" value="pcs" readonly>
+      ${isPO ? '<input type="number" class="doc-row-harga" inputmode="decimal" min="0" step="any" required placeholder="Harga (Rp)">' : ''}
+    </div>
+  `;
+
+  const selectEl = row.querySelector('.doc-row-item');
+  const satuanEl = row.querySelector('.doc-row-satuan');
+  const qtyEl = row.querySelector('.doc-row-qty');
+  const hargaEl = row.querySelector('.doc-row-harga');
+
+  selectEl.addEventListener('change', () => {
+    const item = state.items.find(i => String(i.id) === String(selectEl.value));
+    if (!item) return;
+    satuanEl.value = item.satuan || 'pcs';
+    if (hargaEl) {
+      hargaEl.value = Number(item.harga_beli || 0);
+      updateDocTotal();
+    }
+  });
+
+  qtyEl.addEventListener('input', updateDocTotal);
+  if (hargaEl) hargaEl.addEventListener('input', updateDocTotal);
+
+  row.querySelector('.btn-remove-row').addEventListener('click', () => {
+    if (docItemsContainer.children.length > 1) {
+      row.remove();
+      updateDocTotal();
+    }
+  });
+
+  docItemsContainer.appendChild(row);
+}
+
+function openCreateDocModal(jenis) {
+  const isPO = jenis === 'PO';
+  document.getElementById('form-doc').reset();
+  docJenisInput.value = jenis;
+  document.getElementById('modal-doc-title').textContent = isPO ? 'Buat Purchase Order (PO)' : 'Buat Surat Jalan';
+  document.getElementById('doc-pihak-label').textContent = isPO ? 'Kepada Supplier *' : 'Kepada / Penerima *';
+  document.getElementById('doc-pihak').placeholder = isPO ? 'Nama supplier / toko' : 'Nama penerima / perusahaan';
+  document.getElementById('doc-tanggal').value = new Date().toISOString().slice(0, 10);
+  docTotalWrap.classList.toggle('hidden', !isPO);
+  docStockWarningEl.classList.toggle('hidden', isPO);
+  docTotalValueEl.textContent = 'Rp 0';
+  docItemsContainer.innerHTML = '';
+  addDocRow(jenis);
+  openModal('modal-doc');
+}
+
+document.getElementById('btn-new-sj').addEventListener('click', () => openCreateDocModal('SJ'));
+document.getElementById('btn-new-po').addEventListener('click', () => openCreateDocModal('PO'));
+document.getElementById('btn-add-doc-row').addEventListener('click', () => addDocRow(docJenisInput.value));
+
+if (docFilterSelect) {
+  docFilterSelect.addEventListener('change', e => {
+    state.docFilter = e.target.value;
+    renderDocuments();
+  });
+}
+
+function openDocumentPreview(doc) {
+  const isPO = String(doc.jenis) === 'PO';
+  const title = isPO ? 'PURCHASE ORDER' : 'SURAT JALAN';
+  let items = [];
+  try {
+    items = typeof doc.items_json === 'string' ? JSON.parse(doc.items_json) : (doc.items_json || []);
+  } catch {
+    items = [];
+  }
+
+  const companyName = state.companyName || 'Pendataan Stok';
+  const companyAddr = state.companyAddr ? `<div class="ps-company-sub">${escapeHtml(state.companyAddr)}</div>` : '';
+
+  const rowsHtml = items.map((it, idx) => {
+    const kodeCell = it.kode ? ` (${escapeHtml(it.kode)})` : '';
+    if (isPO) {
+      const subtotal = Number(it.subtotal !== undefined ? it.subtotal : (Number(it.qty || 0) * Number(it.harga || 0)));
+      return `
+        <tr>
+          <td class="ps-num">${idx + 1}</td>
+          <td>${escapeHtml(it.nama)}${kodeCell}</td>
+          <td class="ps-num">${it.qty} ${escapeHtml(it.satuan || 'pcs')}</td>
+          <td class="ps-num">${formatRupiah(it.harga)}</td>
+          <td class="ps-num">${formatRupiah(subtotal)}</td>
+        </tr>
+      `;
+    }
+    return `
+      <tr>
+        <td class="ps-num">${idx + 1}</td>
+        <td>${escapeHtml(it.kode || '-')}</td>
+        <td>${escapeHtml(it.nama)}</td>
+        <td class="ps-num">${it.qty}</td>
+        <td>${escapeHtml(it.satuan || 'pcs')}</td>
+      </tr>
+    `;
+  }).join('');
+
+  const tableHtml = isPO
+    ? `
+      <table class="ps-table">
+        <thead>
+          <tr>
+            <th style="width:36px;">No</th>
+            <th>Nama Barang</th>
+            <th class="ps-num">Qty</th>
+            <th class="ps-num">Harga</th>
+            <th class="ps-num">Subtotal</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rowsHtml}
+          <tr class="ps-total-row">
+            <td colspan="4" class="ps-num">Total</td>
+            <td class="ps-num">${formatRupiah(doc.total_harga)}</td>
+          </tr>
+        </tbody>
+      </table>
+    `
+    : `
+      <table class="ps-table">
+        <thead>
+          <tr>
+            <th style="width:36px;">No</th>
+            <th>Kode / SKU</th>
+            <th>Nama Barang</th>
+            <th class="ps-num">Jumlah</th>
+            <th>Satuan</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    `;
+
+  const sigLabels = isPO
+    ? ['Dibuat Oleh', 'Disetujui Oleh', 'Supplier']
+    : ['Pengirim', 'Supir / Ekspedisi', 'Penerima'];
+
+  const notesHtml = doc.catatan ? `<div class="ps-notes"><strong>Catatan:</strong> ${escapeHtml(doc.catatan)}</div>` : '';
+
+  document.getElementById('modal-doc-preview-title').textContent = `${title} - ${doc.no_dokumen}`;
+  document.getElementById('doc-preview-sheet').innerHTML = `
+    <div class="ps-header">
+      <div class="ps-brand">
+        <img src="logo.png" alt="Logo" class="ps-logo" width="48" height="48">
+        <div>
+          <div class="ps-company">${escapeHtml(companyName)}</div>
+          ${companyAddr}
+        </div>
+      </div>
+      <div class="ps-doc-meta">
+        <div class="ps-doc-title">${title}</div>
+        <div class="ps-doc-no">${escapeHtml(doc.no_dokumen)}</div>
+      </div>
+    </div>
+
+    <div class="ps-info-grid">
+      <div>
+        <div class="ps-info-label">${isPO ? 'Kepada Supplier' : 'Kepada / Penerima'}</div>
+        <strong>${escapeHtml(doc.pihak)}</strong>
+        ${doc.alamat ? `<div>${escapeHtml(doc.alamat)}</div>` : ''}
+      </div>
+      <div style="text-align:right;">
+        <div class="ps-info-label">Tanggal</div>
+        <strong>${escapeHtml(doc.tanggal)}</strong>
+        ${doc.dibuat_oleh ? `<div class="ps-info-label" style="margin-top:4px;">Petugas: ${escapeHtml(doc.dibuat_oleh)}</div>` : ''}
+      </div>
+    </div>
+
+    ${tableHtml}
+    ${notesHtml}
+
+    <div class="ps-signatures">
+      <div>
+        <div>${sigLabels[0]}</div>
+        <div class="ps-sig-space"></div>
+        <div class="ps-sig-line">${escapeHtml(doc.dibuat_oleh || '')}</div>
+      </div>
+      <div>
+        <div>${sigLabels[1]}</div>
+        <div class="ps-sig-space"></div>
+        <div class="ps-sig-line">&nbsp;</div>
+      </div>
+      <div>
+        <div>${sigLabels[2]}</div>
+        <div class="ps-sig-space"></div>
+        <div class="ps-sig-line">&nbsp;</div>
+      </div>
+    </div>
+  `;
+
+  openModal('modal-doc-preview');
+}
+
+if (docListEl) {
+  docListEl.addEventListener('click', e => {
+    const btn = e.target.closest('.btn-preview-doc');
+    if (!btn) return;
+    const doc = state.documents.find(d => String(d.no_dokumen) === String(btn.dataset.no));
+    if (doc) openDocumentPreview(doc);
+  });
+}
+
+document.getElementById('btn-print-doc').addEventListener('click', () => {
+  window.print();
+});
+
+document.getElementById('form-doc').addEventListener('submit', async e => {
+  e.preventDefault();
+  const submitBtn = document.getElementById('btn-submit-doc');
+  const jenis = docJenisInput.value === 'PO' ? 'PO' : 'SJ';
+  const tanggal = document.getElementById('doc-tanggal').value;
+  const pihak = document.getElementById('doc-pihak').value.trim();
+  const alamat = document.getElementById('doc-alamat').value.trim();
+  const catatan = document.getElementById('doc-catatan').value.trim();
+
+  const items = [];
+  let valid = true;
+  docItemsContainer.querySelectorAll('.doc-item-row').forEach(row => {
+    const itemId = row.querySelector('.doc-row-item').value;
+    const qty = Number(row.querySelector('.doc-row-qty').value || 0);
+    const harga = Number(row.querySelector('.doc-row-harga')?.value || 0);
+    const found = state.items.find(i => String(i.id) === String(itemId));
+    if (!found || qty <= 0) {
+      valid = false;
+      return;
+    }
+    items.push({
+      id: found.id,
+      kode: found.kode || '',
+      nama: found.nama,
+      qty,
+      satuan: found.satuan || 'pcs',
+      harga: jenis === 'PO' ? harga : 0,
+      subtotal: jenis === 'PO' ? roundPrice(qty * harga) : 0
+    });
+  });
+
+  if (!pihak || !valid || items.length === 0) {
+    showToast('Lengkapi tujuan dan daftar barang terlebih dahulu');
+    return;
+  }
+
+  // Client-side stock validation for Surat Jalan
+  if (jenis === 'SJ') {
+    const needed = {};
+    items.forEach(it => { needed[it.id] = (needed[it.id] || 0) + it.qty; });
+    for (const id in needed) {
+      const stockItem = state.items.find(i => String(i.id) === String(id));
+      if (!stockItem || needed[id] > Number(stockItem.stok || 0)) {
+        showToast(`Stok ${stockItem ? stockItem.nama : ''} tidak mencukupi (tersedia: ${stockItem ? stockItem.stok : 0})`);
+        return;
+      }
+    }
+  }
+
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Menyimpan...';
+
+  try {
+    let savedDoc = null;
+    if (state.gasUrl) {
+      const res = await postToSheets({
+        action: 'create_document',
+        jenis,
+        tanggal,
+        pihak,
+        alamat,
+        items,
+        catatan,
+        dibuat_oleh: state.user || ''
+      });
+      savedDoc = res.document;
+      await fetchFromSheets();
+    } else {
+      const ym = (tanggal || new Date().toISOString().slice(0, 10)).replace(/-/g, '').slice(0, 6);
+      const prefix = `${jenis}-${ym}-`;
+      const seq = state.documents.filter(d => String(d.no_dokumen || '').startsWith(prefix)).length + 1;
+      const noDokumen = prefix + String(seq).padStart(3, '0');
+      const totalHarga = jenis === 'PO' ? roundPrice(items.reduce((s, it) => s + it.subtotal, 0)) : 0;
+
+      if (jenis === 'SJ') {
+        const now = new Date().toISOString();
+        items.forEach(it => {
+          const stockItem = state.items.find(i => String(i.id) === String(it.id));
+          if (stockItem) {
+            const stokLama = Number(stockItem.stok || 0);
+            const stokBaru = roundPrice(stokLama - it.qty);
+            stockItem.stok = stokBaru;
+            stockItem.updated_at = now;
+            state.history.unshift({
+              timestamp: now,
+              item_id: stockItem.id,
+              nama_barang: stockItem.nama,
+              aksi: 'Surat Jalan',
+              kategori: stockItem.kategori || 'Online',
+              toko_tujuan: pihak,
+              qty: it.qty,
+              stok_lama: stokLama,
+              stok_baru: stokBaru,
+              harga_satuan: Number(stockItem.harga_jual || 0),
+              harga_total: roundPrice(Number(stockItem.harga_jual || 0) * it.qty),
+              catatan: noDokumen + (catatan ? ' - ' + catatan : '')
+            });
+          }
+        });
+      }
+
+      savedDoc = {
+        no_dokumen: noDokumen,
+        jenis,
+        tanggal,
+        pihak,
+        alamat,
+        items_json: JSON.stringify(items),
+        total_harga: totalHarga,
+        catatan,
+        dibuat_oleh: state.user || '',
+        created_at: new Date().toLocaleString('id-ID')
+      };
+      state.documents.unshift(savedDoc);
+      saveLocalData();
+      renderAll();
+    }
+
+    closeModal('modal-doc');
+    showToast(`${jenis === 'PO' ? 'Purchase Order' : 'Surat Jalan'} berhasil dibuat`);
+    if (savedDoc) {
+      openDocumentPreview(savedDoc);
+    }
+  } catch (err) {
+    showToast(err.message || 'Gagal membuat dokumen');
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Simpan & Preview PDF';
   }
 });
 

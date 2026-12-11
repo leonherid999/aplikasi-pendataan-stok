@@ -13,7 +13,7 @@
   <link rel="icon" href="logo.png" type="image/png">
   <link rel="apple-touch-icon" href="logo.png">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="styles.css?v=7">
+  <link rel="stylesheet" href="styles.css?v=8">
 </head>
 <body>
 
@@ -295,6 +295,7 @@
       <nav class="tabs" aria-label="Tab data stok">
         <button class="tab-btn active" data-tab="stok" type="button">Daftar Stok</button>
         <button class="tab-btn" data-tab="riwayat" type="button">Riwayat</button>
+        <button class="tab-btn" data-tab="dokumen" type="button">SJ &amp; PO</button>
       </nav>
     </header>
 
@@ -325,11 +326,28 @@
             <option value="">Semua Transaksi</option>
             <option value="Pembelian">Pembelian</option>
             <option value="Penjualan">Penjualan</option>
+            <option value="Surat Jalan">Surat Jalan</option>
             <option value="Update">Update Manual</option>
           </select>
           <button id="btn-export-csv" class="btn-secondary" type="button">Export CSV</button>
         </div>
         <div id="history-list" class="card-list"></div>
+      </div>
+
+      <!-- Tab Dokumen (Surat Jalan & Purchase Order) -->
+      <div id="tab-dokumen" class="tab-panel">
+        <div class="doc-actions-row">
+          <button id="btn-new-sj" class="btn-primary" type="button">+ Surat Jalan</button>
+          <button id="btn-new-po" class="btn-secondary" type="button">+ Purchase Order</button>
+        </div>
+        <div class="toolbar">
+          <select id="doc-filter" aria-label="Filter jenis dokumen">
+            <option value="">Semua Dokumen</option>
+            <option value="SJ">Surat Jalan</option>
+            <option value="PO">Purchase Order (PO)</option>
+          </select>
+        </div>
+        <div id="doc-list" class="card-list"></div>
       </div>
     </main>
   </section>
@@ -457,13 +475,22 @@
 
       <form id="form-settings">
         <label>
+          Nama Usaha (untuk Kop Surat Jalan &amp; PO)
+          <input type="text" id="settings-company-name" placeholder="Contoh: CV Maju Jaya">
+        </label>
+        <label>
+          Alamat / Telepon Usaha
+          <input type="text" id="settings-company-addr" placeholder="Contoh: Jl. Merdeka No. 10, Solo - 0812xxxx">
+        </label>
+        <hr class="setting-divider">
+        <label>
           URL Web App Google Apps Script
           <input type="url" id="settings-gas-url" placeholder="https://script.google.com/macros/s/.../exec">
         </label>
         <p class="help-text">Kosongkan untuk mode lokal di browser ini. Isi URL Web App Google Apps Script agar data sinkron ke Google Sheets di semua device.</p>
         <div class="modal-actions">
           <button type="button" class="btn-secondary" data-close="modal-settings">Tutup</button>
-          <button type="submit" class="btn-primary">Simpan URL</button>
+          <button type="submit" class="btn-primary">Simpan</button>
         </div>
       </form>
     </div>
@@ -491,8 +518,74 @@
     </div>
   </div>
 
+  <!-- Modal Buat Surat Jalan / PO -->
+  <div id="modal-doc" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-doc-title">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="modal-doc-title">Buat Surat Jalan</h2>
+        <button class="btn-close" data-close="modal-doc" type="button">&times;</button>
+      </div>
+      <form id="form-doc">
+        <input type="hidden" id="doc-jenis" value="SJ">
+
+        <label>
+          Tanggal *
+          <input type="date" id="doc-tanggal" required>
+        </label>
+
+        <label>
+          <span id="doc-pihak-label">Kepada / Penerima *</span>
+          <input type="text" id="doc-pihak" required placeholder="Nama penerima / perusahaan">
+        </label>
+
+        <label>
+          Alamat
+          <input type="text" id="doc-alamat" placeholder="Alamat tujuan / supplier (opsional)">
+        </label>
+
+        <div class="doc-items-header">
+          <span class="field-label" style="margin:0;">Daftar Barang *</span>
+          <button type="button" id="btn-add-doc-row" class="btn-link">+ Tambah Baris</button>
+        </div>
+        <div id="doc-items-container" class="doc-items-container"></div>
+
+        <div id="doc-total-wrap" class="doc-total-bar hidden">
+          <span>Total PO</span>
+          <strong id="doc-total-value">Rp 0</strong>
+        </div>
+
+        <label>
+          Catatan
+          <input type="text" id="doc-catatan" placeholder="Opsional (misal: No. kendaraan / syarat kirim)">
+        </label>
+
+        <p id="doc-stock-warning" class="help-text">Menyimpan Surat Jalan akan otomatis mengurangi stok barang.</p>
+
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary" data-close="modal-doc">Batal</button>
+          <button type="submit" id="btn-submit-doc" class="btn-primary">Simpan &amp; Preview PDF</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Preview & Cetak PDF Dokumen -->
+  <div id="modal-doc-preview" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-doc-preview-title">
+    <div class="modal-content modal-content-wide">
+      <div class="modal-header no-print">
+        <h2 id="modal-doc-preview-title">Preview Dokumen</h2>
+        <button class="btn-close" data-close="modal-doc-preview" type="button">&times;</button>
+      </div>
+      <div id="doc-preview-sheet" class="print-sheet"></div>
+      <div class="modal-actions no-print">
+        <button type="button" class="btn-secondary" data-close="modal-doc-preview">Tutup</button>
+        <button type="button" id="btn-print-doc" class="btn-primary">Cetak / Simpan PDF</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=7"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

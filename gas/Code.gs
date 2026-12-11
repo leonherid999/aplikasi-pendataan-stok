@@ -8,11 +8,13 @@ const SHEET_ITEMS = 'Barang';
 const SHEET_HISTORY = 'Riwayat';
 const SHEET_USERS = 'User';
 const SHEET_AUTH_LOG = 'Log Login';
+const SHEET_DOCS = 'Dokumen';
 
 const ITEM_HEADERS = ['id', 'kode', 'nama', 'kategori', 'satuan', 'stok', 'harga_beli', 'harga_jual', 'updated_at'];
 const HISTORY_HEADERS = ['timestamp', 'item_id', 'nama_barang', 'aksi', 'kategori', 'toko_tujuan', 'qty', 'stok_lama', 'stok_baru', 'harga_satuan', 'harga_total', 'catatan'];
 const USER_HEADERS = ['user', 'password'];
 const AUTH_LOG_HEADERS = ['timestamp', 'user', 'aksi', 'device', 'keterangan'];
+const DOC_HEADERS = ['no_dokumen', 'jenis', 'tanggal', 'pihak', 'alamat', 'items_json', 'total_harga', 'catatan', 'dibuat_oleh', 'created_at'];
 
 function getOrCreateSheet(ss, name, headers) {
   let sheet = ss.getSheetByName(name);
@@ -35,6 +37,7 @@ function setupSheets() {
   getOrCreateSheet(ss, SHEET_HISTORY, HISTORY_HEADERS);
   getOrCreateSheet(ss, SHEET_USERS, USER_HEADERS);
   getOrCreateSheet(ss, SHEET_AUTH_LOG, AUTH_LOG_HEADERS);
+  getOrCreateSheet(ss, SHEET_DOCS, DOC_HEADERS);
 }
 
 function jsonResponse(data) {
@@ -61,11 +64,13 @@ function doGet() {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const itemSheet = getOrCreateSheet(ss, SHEET_ITEMS, ITEM_HEADERS);
     const historySheet = getOrCreateSheet(ss, SHEET_HISTORY, HISTORY_HEADERS);
+    const docSheet = getOrCreateSheet(ss, SHEET_DOCS, DOC_HEADERS);
 
     const items = sheetToObjects(itemSheet, ITEM_HEADERS);
     const history = sheetToObjects(historySheet, HISTORY_HEADERS).reverse().slice(0, 150);
+    const documents = sheetToObjects(docSheet, DOC_HEADERS).reverse().slice(0, 100);
 
-    return jsonResponse({ ok: true, items: items, history: history });
+    return jsonResponse({ ok: true, items: items, history: history, documents: documents });
   } catch (err) {
     return jsonResponse({ ok: false, error: err.message });
   }
@@ -282,6 +287,149 @@ function doPost(e) {
       itemSheet.deleteRow(sheetRow);
       historySheet.appendRow([now, id, nama, 'Hapus Barang', kategori, '', -stokLama, stokLama, 0, hargaLama, 0, payload.catatan || 'Barang dihapus']);
       return jsonResponse({ ok: true });
+    }
+
+    if (action === 'create_document') {
+      const docSheet = getOrCreateSheet(ss, SHEET_DOCS, DOC_HEADERS);
+      const jenis = String(payload.jenis || 'SJ').toUpperCase() === 'PO' ? 'PO' : 'SJ';
+      const tanggal = String(payload.tanggal || Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd')).trim();
+      const pihak = String(payload.pihak || '').trim();
+      const alamat = String(payload.alamat || '').trim();
+      const catatan = String(payload.catatan || '').trim();
+      const dibuatOleh = String(payload.dibuat_oleh || '').trim();
+      const reqItems = Array.isArray(payload.items) ? payload.items : [];
+
+      if (!pihak) return jsonResponse({ ok: false, error: 'Nama tujuan / supplier wajib diisi.' });
+      if (reqItems.length === 0) return jsonResponse({ ok: false, error: 'Minimal pilih 1 barang.' });
+
+      // Generate auto document number: SJ-YYYYMM-001 or PO-YYYYMM-001
+      const ym = tanggal.replace(/-/g, '').slice(0, 6) || Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMM');
+      const prefix = jenis + '-' + ym + '-';
+      let maxSeq = 0;
+      const lastDocRow = docSheet.getLastRow();
+      if (lastDocRow > 1) {
+        const docNos = docSheet.getRange(2, 1, lastDocRow - 1, 1).getValues();
+        for (let i = 0; i < docNos.length; i++) {
+          const val = String(docNos[i][0] || '');
+          if (val.indexOf(prefix) === 0) {
+            const seq = parseInt(val.slice(prefix.length), 10);
+            if (!isNaN(seq) && seq > maxSeq) maxSeq = seq;
+          }
+        }
+      }
+      const noDokumen = prefix + String(maxSeq + 1).padStart(3, '0');
+
+      // If Surat Jalan (SJ), validate all items have enough stock before deducting
+      const sjDeductions = [];
+      if (jenis === 'SJ') {
+        const lastItemRow = itemSheet.getLastRow();
+        if (lastItemRow <= 1) return jsonResponse({ ok: false, error: 'Data barang kosong.' });
+        const allItemRows = itemSheet.getRange(2, 1, lastItemRow - 1, ITEM_HEADERS.length).getValues();
+
+        // Aggregate required qty per item ID in case same item appears twice
+        const neededById = {};
+        for (let i = 0; i < reqItems.length; i++) {
+          const it = reqItems[i];
+          const itemId = String(it.id || '');
+          const qty = Number(it.qty || 0);
+          if (!itemId || qty <= 0) {
+            return jsonResponse({ ok: false, error: 'Barang dan jumlah harus valid.' });
+          }
+          neededById[itemId] = (neededById[itemId] || 0) + qty;
+        }
+
+        const rowMap = {};
+        for (let r = 0; r < allItemRows.length; r++) {
+          rowMap[String(allItemRows[r][0])] = { sheetRow: r + 2, data: allItemRows[r] };
+        }
+
+        for (const itemId in neededById) {
+          const found = rowMap[itemId];
+          if (!found) return jsonResponse({ ok: false, error: 'Barang tidak ditemukan di stok.' });
+          const stokLama = Number(found.data[5] || 0);
+          const qtyNeeded = neededById[itemId];
+          if (qtyNeeded > stokLama) {
+            return jsonResponse({ ok: false, error: 'Stok ' + found.data[2] + ' tidak cukup (tersedia: ' + stokLama + ').' });
+          }
+          sjDeductions.push({
+            sheetRow: found.sheetRow,
+            id: itemId,
+            nama: found.data[2],
+            kategori: found.data[3] || 'Online',
+            hargaJual: Number(found.data[7] || 0),
+            stokLama: stokLama,
+            qty: qtyNeeded
+          });
+        }
+
+        // Apply stock deductions and write Riwayat
+        for (let d = 0; d < sjDeductions.length; d++) {
+          const rec = sjDeductions[d];
+          const stokBaru = Math.round((rec.stokLama - rec.qty) * 100) / 100;
+          itemSheet.getRange(rec.sheetRow, 6).setValue(stokBaru);
+          itemSheet.getRange(rec.sheetRow, 9).setValue(now);
+          historySheet.appendRow([
+            now,
+            rec.id,
+            rec.nama,
+            'Surat Jalan',
+            rec.kategori,
+            pihak,
+            rec.qty,
+            rec.stokLama,
+            stokBaru,
+            rec.hargaJual,
+            Math.round(rec.hargaJual * rec.qty * 100) / 100,
+            noDokumen + (catatan ? ' - ' + catatan : '')
+          ]);
+        }
+      }
+
+      let totalHarga = 0;
+      const cleanItems = reqItems.map(it => {
+        const qty = Number(it.qty || 0);
+        const harga = Number(it.harga || 0);
+        const subtotal = Math.round(qty * harga * 100) / 100;
+        totalHarga += subtotal;
+        return {
+          id: String(it.id || ''),
+          kode: String(it.kode || ''),
+          nama: String(it.nama || ''),
+          qty: qty,
+          satuan: String(it.satuan || 'pcs'),
+          harga: harga,
+          subtotal: subtotal
+        };
+      });
+
+      totalHarga = Math.round(totalHarga * 100) / 100;
+      const docRecord = {
+        no_dokumen: noDokumen,
+        jenis: jenis,
+        tanggal: tanggal,
+        pihak: pihak,
+        alamat: alamat,
+        items_json: JSON.stringify(cleanItems),
+        total_harga: jenis === 'PO' ? totalHarga : 0,
+        catatan: catatan,
+        dibuat_oleh: dibuatOleh,
+        created_at: waktuWib
+      };
+
+      docSheet.appendRow([
+        docRecord.no_dokumen,
+        docRecord.jenis,
+        docRecord.tanggal,
+        docRecord.pihak,
+        docRecord.alamat,
+        docRecord.items_json,
+        docRecord.total_harga,
+        docRecord.catatan,
+        docRecord.dibuat_oleh,
+        docRecord.created_at
+      ]);
+
+      return jsonResponse({ ok: true, document: docRecord });
     }
 
     return jsonResponse({ ok: false, error: 'Aksi tidak dikenal: ' + action });
