@@ -1065,6 +1065,54 @@ document.getElementById('form-update').addEventListener('submit', async e => {
   }
 });
 
+// Delete Item from Update Modal
+document.getElementById('btn-delete-item').addEventListener('click', async () => {
+  const id = document.getElementById('update-id').value;
+  const item = state.items.find(i => String(i.id) === String(id));
+  if (!item) return;
+
+  const confirmed = window.confirm(`Hapus barang "${item.nama}" dari daftar stok?`);
+  if (!confirmed) return;
+
+  const delBtn = document.getElementById('btn-delete-item');
+  delBtn.disabled = true;
+
+  try {
+    const catatan = state.user ? `[${state.user}] Barang dihapus` : 'Barang dihapus';
+    if (state.gasUrl) {
+      await postToSheets({ action: 'delete', id, catatan });
+      await fetchFromSheets();
+    } else {
+      const now = new Date().toISOString();
+      const stokLama = Number(item.stok || 0);
+      const hargaLama = Number(item.harga_beli || 0);
+      state.items = state.items.filter(i => String(i.id) !== String(id));
+      state.history.unshift({
+        timestamp: now,
+        item_id: id,
+        nama_barang: item.nama,
+        aksi: 'Hapus Barang',
+        kategori: item.kategori || 'Online',
+        toko_tujuan: '',
+        qty: -stokLama,
+        stok_lama: stokLama,
+        stok_baru: 0,
+        harga_satuan: hargaLama,
+        harga_total: 0,
+        catatan
+      });
+      saveLocalData();
+      renderAll();
+    }
+    closeModal('modal-update');
+    showToast('Barang berhasil dihapus');
+  } catch (err) {
+    showToast(err.message || 'Gagal menghapus barang');
+  } finally {
+    delBtn.disabled = false;
+  }
+});
+
 // Close Modals
 document.querySelectorAll('[data-close]').forEach(btn => {
   btn.addEventListener('click', () => closeModal(btn.dataset.close));

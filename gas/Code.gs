@@ -247,6 +247,27 @@ function doPost(e) {
       return jsonResponse({ ok: true });
     }
 
+    if (action === 'delete') {
+      const id = String(payload.id || '');
+      const lastRow = itemSheet.getLastRow();
+      if (lastRow <= 1) return jsonResponse({ ok: false, error: 'Data barang kosong.' });
+
+      const ids = itemSheet.getRange(2, 1, lastRow - 1, 1).getValues().map(r => String(r[0]));
+      const rowIndex = ids.indexOf(id);
+      if (rowIndex === -1) return jsonResponse({ ok: false, error: 'Barang tidak ditemukan.' });
+
+      const sheetRow = rowIndex + 2;
+      const currentRow = itemSheet.getRange(sheetRow, 1, 1, ITEM_HEADERS.length).getValues()[0];
+      const nama = currentRow[2];
+      const kategori = currentRow[3] || 'Online';
+      const stokLama = Number(currentRow[5] || 0);
+      const hargaLama = Number(currentRow[6] || 0);
+
+      itemSheet.deleteRow(sheetRow);
+      historySheet.appendRow([now, id, nama, 'Hapus Barang', kategori, '', -stokLama, stokLama, 0, hargaLama, 0, payload.catatan || 'Barang dihapus']);
+      return jsonResponse({ ok: true });
+    }
+
     return jsonResponse({ ok: false, error: 'Aksi tidak dikenal: ' + action });
   } catch (err) {
     return jsonResponse({ ok: false, error: err.message });

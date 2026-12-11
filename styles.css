@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   --outer-bg: #e5e7eb;
   --bg: #f6f7f9;
   --surface: #ffffff;
@@ -7,6 +8,7 @@
   --border: #e5e7eb;
   --primary: #2563eb;
   --primary-hover: #1d4ed8;
+  --on-primary: #ffffff;
   --success: #15803d;
   --danger: #b91c1c;
   --danger-border: #fecaca;
@@ -15,16 +17,18 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --outer-bg: #0b0f17;
   --bg: #111827;
   --surface: #1f2937;
   --text: #f3f4f6;
   --muted: #9ca3af;
   --border: #374151;
-  --primary: #3b82f6;
-  --primary-hover: #2563eb;
+  --primary: #ff6b6b;
+  --primary-hover: #fa5252;
+  --on-primary: #111827;
   --success: #4ade80;
-  --danger: #f87171;
+  --danger: #fca5a5;
   --danger-border: #7f1d1d;
   --toast-bg: #f3f4f6;
   --toast-text: #111827;
@@ -362,7 +366,7 @@ button, input, select {
 
 .tx-tab.active {
   background: var(--primary);
-  color: #ffffff;
+  color: var(--on-primary);
 }
 
 .tx-panel {
@@ -556,7 +560,7 @@ input:focus, select:focus {
 .btn-primary {
   border: none;
   background: var(--primary);
-  color: #ffffff;
+  color: var(--on-primary);
 }
 
 .btn-primary:hover {
@@ -780,6 +784,34 @@ input:focus, select:focus {
   margin-top: 12px;
 }
 
+.modal-actions-split {
+  justify-content: space-between;
+  align-items: center;
+}
+
+.modal-actions-right {
+  display: flex;
+  gap: 8px;
+}
+
+.btn-danger-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 10px;
+  border: 1px solid var(--danger-border);
+  background: var(--surface);
+  color: var(--danger);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.btn-danger-icon:active {
+  background: var(--bg);
+}
+
 .account-box {
   display: flex;
   align-items: center;
@@ -795,7 +827,7 @@ input:focus, select:focus {
   height: 42px;
   border-radius: 999px;
   background: var(--primary);
-  color: #ffffff;
+  color: var(--on-primary);
   font-weight: 700;
   font-size: 1.05rem;
   display: flex;
