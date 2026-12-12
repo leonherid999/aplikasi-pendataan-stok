@@ -13,7 +13,7 @@
   <link rel="icon" href="logo.png" type="image/png">
   <link rel="apple-touch-icon" href="logo.png">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="styles.css?v=9">
+  <link rel="stylesheet" href="styles.css?v=10">
 </head>
 <body>
 
@@ -256,7 +256,7 @@
             <input type="text" id="sell-catatan" placeholder="Opsional">
           </label>
 
-          <button type="submit" id="btn-submit-sell" class="btn-primary btn-full">Simpan Penjualan</button>
+          <button type="submit" id="btn-submit-sell" class="btn-primary btn-full">Simpan Penjualan &amp; Terbitkan PO</button>
         </form>
 
         <!-- Form Penjualan Custom (Ambil beberapa item dari gudang -> 1 item dijual) -->
@@ -314,9 +314,19 @@
               <input type="number" id="custom-harga" inputmode="decimal" required min="0" step="any" placeholder="0">
             </label>
             <label>
-              Harga Jual Total (Rp)
+              Subtotal Barang (Rp)
               <input type="number" id="custom-harga-total" inputmode="decimal" min="0" step="any" placeholder="0">
             </label>
+          </div>
+
+          <label>
+            Harga Jasa (Rp)
+            <input type="number" id="custom-harga-jasa" inputmode="decimal" min="0" step="any" placeholder="0">
+          </label>
+
+          <div class="doc-total-bar">
+            <span>Total Penjualan (Barang + Jasa)</span>
+            <strong id="custom-grand-total">Rp 0</strong>
           </div>
 
           <label>
@@ -329,7 +339,7 @@
             <input type="text" id="custom-catatan" placeholder="Opsional">
           </label>
 
-          <button type="submit" id="btn-submit-custom" class="btn-primary btn-full">Simpan Penjualan Custom</button>
+          <button type="submit" id="btn-submit-custom" class="btn-primary btn-full">Simpan Custom &amp; Terbitkan PO</button>
         </form>
       </div>
 
@@ -417,15 +427,12 @@
 
       <!-- Tab Dokumen (Surat Jalan & Purchase Order) -->
       <div id="tab-dokumen" class="tab-panel">
-        <div class="doc-actions-row">
-          <button id="btn-new-sj" class="btn-primary" type="button">+ Surat Jalan</button>
-          <button id="btn-new-po" class="btn-secondary" type="button">+ Purchase Order</button>
-        </div>
+        <p class="help-text" style="margin-bottom: 10px;">PO otomatis terbit dari setiap Penjualan. Surat Jalan hanya dapat diterbitkan dari PO yang sudah ada.</p>
         <div class="toolbar">
           <select id="doc-filter" aria-label="Filter jenis dokumen">
             <option value="">Semua Dokumen</option>
-            <option value="SJ">Surat Jalan</option>
             <option value="PO">Purchase Order (PO)</option>
+            <option value="SJ">Surat Jalan (SJ)</option>
           </select>
         </div>
         <div id="doc-list" class="card-list"></div>
@@ -650,6 +657,40 @@
     </div>
   </div>
 
+  <!-- Modal Terbitkan Surat Jalan dari PO -->
+  <div id="modal-issue-sj" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-issue-sj-title">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="modal-issue-sj-title">Terbitkan Surat Jalan</h2>
+        <button class="btn-close" data-close="modal-issue-sj" type="button">&times;</button>
+      </div>
+      <form id="form-issue-sj">
+        <input type="hidden" id="sj-ref-po">
+        <p id="sj-po-summary" class="item-highlight"></p>
+
+        <label>
+          Tanggal Kirim *
+          <input type="date" id="sj-tanggal" required>
+        </label>
+
+        <label>
+          Alamat Pengiriman
+          <input type="text" id="sj-alamat" placeholder="Alamat tujuan pengiriman (opsional)">
+        </label>
+
+        <label>
+          Catatan / Ekspedisi / No. Kendaraan
+          <input type="text" id="sj-catatan" placeholder="Contoh: Kurir internal / B 1234 XY">
+        </label>
+
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary" data-close="modal-issue-sj">Batal</button>
+          <button type="submit" id="btn-submit-sj" class="btn-primary">Terbitkan &amp; Preview SJ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Modal Preview & Cetak PDF Dokumen -->
   <div id="modal-doc-preview" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-doc-preview-title">
     <div class="modal-content modal-content-wide">
@@ -658,15 +699,18 @@
         <button class="btn-close" data-close="modal-doc-preview" type="button">&times;</button>
       </div>
       <div id="doc-preview-sheet" class="print-sheet"></div>
-      <div class="modal-actions no-print">
-        <button type="button" class="btn-secondary" data-close="modal-doc-preview">Tutup</button>
-        <button type="button" id="btn-print-doc" class="btn-primary">Cetak / Simpan PDF</button>
+      <div class="modal-actions modal-actions-split no-print">
+        <button type="button" id="btn-preview-issue-sj" class="btn-secondary hidden">Terbitkan Surat Jalan</button>
+        <div class="modal-actions-right">
+          <button type="button" class="btn-secondary" data-close="modal-doc-preview">Tutup</button>
+          <button type="button" id="btn-print-doc" class="btn-primary">Cetak / Simpan PDF</button>
+        </div>
       </div>
     </div>
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=9"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>

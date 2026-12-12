@@ -14,7 +14,42 @@ const ITEM_HEADERS = ['id', 'kode', 'nama', 'kategori', 'satuan', 'stok', 'harga
 const HISTORY_HEADERS = ['timestamp', 'item_id', 'nama_barang', 'aksi', 'kategori', 'toko_tujuan', 'qty', 'stok_lama', 'stok_baru', 'harga_satuan', 'harga_total', 'catatan'];
 const USER_HEADERS = ['user', 'password'];
 const AUTH_LOG_HEADERS = ['timestamp', 'user', 'aksi', 'device', 'keterangan'];
-const DOC_HEADERS = ['no_dokumen', 'jenis', 'tanggal', 'pihak', 'alamat', 'items_json', 'total_harga', 'catatan', 'dibuat_oleh', 'created_at'];
+const DOC_HEADERS = ['no_dokumen', 'jenis', 'tanggal', 'pihak', 'alamat', 'items_json', 'total_harga', 'catatan', 'dibuat_oleh', 'created_at', 'ref_po', 'status'];
+
+function generateDocNumber(docSheet, jenis, tanggal) {
+  const ym = String(tanggal || '').replace(/-/g, '').slice(0, 6) || Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMM');
+  const prefix = jenis + '-' + ym + '-';
+  let maxSeq = 0;
+  const lastDocRow = docSheet.getLastRow();
+  if (lastDocRow > 1) {
+    const docNos = docSheet.getRange(2, 1, lastDocRow - 1, 1).getValues();
+    for (let i = 0; i < docNos.length; i++) {
+      const val = String(docNos[i][0] || '');
+      if (val.indexOf(prefix) === 0) {
+        const seq = parseInt(val.slice(prefix.length), 10);
+        if (!isNaN(seq) && seq > maxSeq) maxSeq = seq;
+      }
+    }
+  }
+  return prefix + String(maxSeq + 1).padStart(3, '0');
+}
+
+function appendDocumentRow(docSheet, doc) {
+  docSheet.appendRow([
+    doc.no_dokumen,
+    doc.jenis,
+    doc.tanggal,
+    doc.pihak,
+    doc.alamat,
+    doc.items_json,
+    doc.total_harga,
+    doc.catatan,
+    doc.dibuat_oleh,
+    doc.created_at,
+    doc.ref_po || '',
+    doc.status || ''
+  ]);
+}
 
 function getOrCreateSheet(ss, name, headers) {
   let sheet = ss.getSheetByName(name);
@@ -234,8 +269,39 @@ function doPost(e) {
       itemSheet.getRange(sheetRow, 8).setValue(hargaJual);
       itemSheet.getRange(sheetRow, 9).setValue(now);
 
-      historySheet.appendRow([now, id, nama, 'Penjualan', kategori, tokoTujuan, qty, stokLama, stokBaru, hargaJual, hargaTotal, payload.catatan || '']);
-      return jsonResponse({ ok: true });
+      const docSheet = getOrCreateSheet(ss, SHEET_DOCS, DOC_HEADERS);
+      const tanggalHariIni = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd');
+      const noPO = generateDocNumber(docSheet, 'PO', tanggalHariIni);
+      const satuanJual = String(payload.satuan || currentRow[4] || 'pcs');
+      const qtyTampil = Number(payload.qty_input !== undefined ? payload.qty_input : qty);
+      const poItems = [{
+        id: id,
+        kode: String(currentRow[1] || ''),
+        nama: String(nama),
+        qty: qtyTampil,
+        satuan: satuanJual,
+        harga: hargaJual,
+        subtotal: Math.round(hargaTotal * 100) / 100
+      }];
+
+      const poDoc = {
+        no_dokumen: noPO,
+        jenis: 'PO',
+        tanggal: tanggalHariIni,
+        pihak: tokoTujuan || 'Pelanggan',
+        alamat: String(payload.alamat || '').trim(),
+        items_json: JSON.stringify(poItems),
+        total_harga: Math.round(hargaTotal * 100) / 100,
+        catatan: String(payload.catatan || '').trim(),
+        dibuat_oleh: String(payload.dibuat_oleh || '').trim(),
+        created_at: waktuWib,
+        ref_po: '',
+        status: 'Menunggu SJ'
+      };
+      appendDocumentRow(docSheet, poDoc);
+
+      historySheet.appendRow([now, id, nama, 'Penjualan', kategori, tokoTujuan, qty, stokLama, stokBaru, hargaJual, hargaTotal, noPO + (payload.catatan ? ' - ' + payload.catatan : '')]);
+      return jsonResponse({ ok: true, document: poDoc });
     }
 
     if (action === 'custom_sale') {
@@ -245,7 +311,9 @@ function doPost(e) {
       const satuan = String(payload.satuan || 'set').trim();
       const qtyJual = Number(payload.qty || 0);
       const hargaJual = Number(payload.harga_jual || 0);
-      const hargaTotal = Number(payload.harga_total !== undefined ? payload.harga_total : (hargaJual * qtyJual));
+      const subtotalBarang = Number(payload.harga_total_barang !== undefined ? payload.harga_total_barang : (hargaJual * qtyJual));
+      const hargaJasa = Number(payload.harga_jasa || 0);
+      const grandTotal = Math.round((subtotalBarang + hargaJasa) * 100) / 100;
       const bahanList = Array.isArray(payload.bahan) ? payload.bahan : [];
       const catatan = String(payload.catatan || '').trim();
 
@@ -262,7 +330,6 @@ function doPost(e) {
         rowMap[String(allItemRows[r][0])] = { sheetRow: r + 2, data: allItemRows[r] };
       }
 
-      // Aggregate total needed qty per warehouse item ID (atomic check before deducting)
       const neededById = {};
       for (let i = 0; i < bahanList.length; i++) {
         const b = bahanList[i];
@@ -304,8 +371,10 @@ function doPost(e) {
       }
 
       const customId = 'CST-' + Date.now();
+      const docSheet = getOrCreateSheet(ss, SHEET_DOCS, DOC_HEADERS);
+      const tanggalHariIni = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd');
+      const noPO = generateDocNumber(docSheet, 'PO', tanggalHariIni);
 
-      // Deduct each warehouse material & log
       for (let d = 0; d < deductions.length; d++) {
         const rec = deductions[d];
         const stokBaru = Math.round((rec.stokLama - rec.qty) * 100) / 100;
@@ -324,14 +393,51 @@ function doPost(e) {
           stokBaru,
           rec.hargaBeli,
           rec.biayaBahan,
-          'Untuk: ' + namaCustom + ' (' + qtyJual + ' ' + satuan + ')'
+          noPO + ' - Untuk: ' + namaCustom + ' (' + qtyJual + ' ' + satuan + ')'
         ]);
       }
 
       totalModal = Math.round(totalModal * 100) / 100;
-      const catatanFinal = 'Bahan: ' + ringkasanBahan.join(', ') + ' | Modal: Rp ' + totalModal + (catatan ? ' | ' + catatan : '');
+      const poItems = [{
+        id: customId,
+        kode: 'CUSTOM',
+        nama: namaCustom,
+        qty: qtyJual,
+        satuan: satuan,
+        harga: hargaJual,
+        subtotal: Math.round(subtotalBarang * 100) / 100
+      }];
 
-      // Log the final custom sold item
+      if (hargaJasa > 0) {
+        poItems.push({
+          id: 'JASA',
+          kode: 'JASA',
+          nama: 'Biaya Jasa (' + namaCustom + ')',
+          qty: 1,
+          satuan: 'jasa',
+          harga: hargaJasa,
+          subtotal: Math.round(hargaJasa * 100) / 100,
+          is_service: true
+        });
+      }
+
+      const poDoc = {
+        no_dokumen: noPO,
+        jenis: 'PO',
+        tanggal: tanggalHariIni,
+        pihak: tokoTujuan || 'Pelanggan',
+        alamat: String(payload.alamat || '').trim(),
+        items_json: JSON.stringify(poItems),
+        total_harga: grandTotal,
+        catatan: 'Bahan: ' + ringkasanBahan.join(', ') + (catatan ? ' | ' + catatan : ''),
+        dibuat_oleh: String(payload.dibuat_oleh || '').trim(),
+        created_at: waktuWib,
+        ref_po: '',
+        status: 'Menunggu SJ'
+      };
+      appendDocumentRow(docSheet, poDoc);
+
+      const catatanFinal = noPO + ' | Bahan: ' + ringkasanBahan.join(', ') + ' | Modal: Rp ' + totalModal + (hargaJasa > 0 ? ' | Jasa: Rp ' + hargaJasa : '') + (catatan ? ' | ' + catatan : '');
       historySheet.appendRow([
         now,
         customId,
@@ -343,11 +449,11 @@ function doPost(e) {
         0,
         0,
         hargaJual,
-        hargaTotal,
+        grandTotal,
         catatanFinal
       ]);
 
-      return jsonResponse({ ok: true, id: customId, total_modal: totalModal });
+      return jsonResponse({ ok: true, id: customId, total_modal: totalModal, document: poDoc });
     }
 
     if (action === 'update') {
@@ -399,6 +505,70 @@ function doPost(e) {
       itemSheet.deleteRow(sheetRow);
       historySheet.appendRow([now, id, nama, 'Hapus Barang', kategori, '', -stokLama, stokLama, 0, hargaLama, 0, payload.catatan || 'Barang dihapus']);
       return jsonResponse({ ok: true });
+    }
+
+    if (action === 'issue_sj_from_po') {
+      const docSheet = getOrCreateSheet(ss, SHEET_DOCS, DOC_HEADERS);
+      const refPO = String(payload.ref_po || '').trim();
+      const tanggal = String(payload.tanggal || Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd')).trim();
+      const alamatInput = String(payload.alamat || '').trim();
+      const catatan = String(payload.catatan || '').trim();
+      const dibuatOleh = String(payload.dibuat_oleh || '').trim();
+
+      if (!refPO) return jsonResponse({ ok: false, error: 'Nomor PO referensi wajib diisi.' });
+
+      const lastDocRow = docSheet.getLastRow();
+      if (lastDocRow <= 1) return jsonResponse({ ok: false, error: 'PO tidak ditemukan.' });
+
+      const allDocs = docSheet.getRange(2, 1, lastDocRow - 1, DOC_HEADERS.length).getValues();
+      let poRowIndex = -1;
+      let poData = null;
+      for (let i = 0; i < allDocs.length; i++) {
+        if (String(allDocs[i][0]) === refPO && String(allDocs[i][1]) === 'PO') {
+          poRowIndex = i + 2;
+          poData = allDocs[i];
+          break;
+        }
+      }
+
+      if (poRowIndex === -1) {
+        return jsonResponse({ ok: false, error: 'PO ' + refPO + ' tidak ditemukan.' });
+      }
+
+      const poStatus = String(poData[11] || '');
+      if (poStatus.indexOf('SJ Terbit') === 0) {
+        return jsonResponse({ ok: false, error: 'Surat Jalan sudah diterbitkan untuk ' + refPO + ' (' + poStatus + ').' });
+      }
+
+      let poItems = [];
+      try {
+        poItems = JSON.parse(String(poData[5] || '[]'));
+      } catch (err) {
+        poItems = [];
+      }
+
+      // Exclude service fee lines from physical Surat Jalan
+      const sjItems = poItems.filter(it => !it.is_service && String(it.kode || '') !== 'JASA');
+      const noSJ = generateDocNumber(docSheet, 'SJ', tanggal);
+      const sjDoc = {
+        no_dokumen: noSJ,
+        jenis: 'SJ',
+        tanggal: tanggal,
+        pihak: String(poData[3] || 'Pelanggan'),
+        alamat: alamatInput || String(poData[4] || ''),
+        items_json: JSON.stringify(sjItems),
+        total_harga: 0,
+        catatan: catatan,
+        dibuat_oleh: dibuatOleh,
+        created_at: waktuWib,
+        ref_po: refPO,
+        status: 'Terbit'
+      };
+
+      appendDocumentRow(docSheet, sjDoc);
+      docSheet.getRange(poRowIndex, 12).setValue('SJ Terbit: ' + noSJ);
+
+      return jsonResponse({ ok: true, document: sjDoc });
     }
 
     if (action === 'create_document') {

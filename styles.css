@@ -916,6 +916,19 @@ input:focus, select:focus {
   z-index: 100;
 }
 
+.card-actions-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.card-actions-col button {
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 0.82rem;
+}
+
 .toast.hidden {
   display: none;
 }
@@ -1147,7 +1160,8 @@ input:focus, select:focus {
   #modal-settings,
   #modal-account,
   #modal-change-password,
-  #modal-doc {
+  #modal-doc,
+  #modal-issue-sj {
     display: none !important;
   }
 

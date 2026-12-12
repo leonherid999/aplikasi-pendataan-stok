@@ -415,17 +415,31 @@ function renderDocuments() {
       itemCount = 0;
     }
     const totalInfo = isPO ? `<span>Total: ${formatRupiah(doc.total_harga)}</span>` : '';
+    const refInfo = !isPO && doc.ref_po ? ` | Ref: ${escapeHtml(doc.ref_po)}` : '';
+    const statusText = String(doc.status || '');
+    const hasSJ = statusText.startsWith('SJ Terbit');
+    const statusInfo = isPO
+      ? `<div class="card-meta">${hasSJ ? escapeHtml(statusText) : 'Status: Menunggu Surat Jalan'}</div>`
+      : '';
+    const issueSjBtn = (isPO && !hasSJ)
+      ? `<button class="btn-primary btn-issue-sj" data-no="${escapeHtml(doc.no_dokumen)}" type="button">Terbitkan SJ</button>`
+      : '';
+
     return `
       <div class="card">
         <div class="card-main">
           <div class="card-title"><span class="${labelClass}">${label}</span> - ${escapeHtml(doc.no_dokumen)}</div>
-          <div class="card-meta">${escapeHtml(doc.tanggal)} | ${escapeHtml(doc.pihak)}</div>
+          <div class="card-meta">${escapeHtml(doc.tanggal)} | ${escapeHtml(doc.pihak)}${refInfo}</div>
+          ${statusInfo}
           <div class="card-stats">
             <span>${itemCount} item</span>
             ${totalInfo}
           </div>
         </div>
-        <button class="btn-secondary btn-preview-doc" data-no="${escapeHtml(doc.no_dokumen)}" type="button">PDF</button>
+        <div class="card-actions-col">
+          <button class="btn-secondary btn-preview-doc" data-no="${escapeHtml(doc.no_dokumen)}" type="button">PDF</button>
+          ${issueSjBtn}
+        </div>
       </div>
     `;
   }).join('');
@@ -985,21 +999,55 @@ document.getElementById('form-sell').addEventListener('submit', async e => {
       toko_tujuan: tokoTujuan,
       satuan: sellSatuan,
       qty: qtyInStockUnit,
+      qty_input: qtyInputVal,
       harga_jual: hargaJual,
       harga_total: hargaTotal,
-      catatan: finalCatatan
+      catatan: finalCatatan,
+      dibuat_oleh: state.user || ''
     };
 
+    let createdPO = null;
     if (state.gasUrl) {
-      await postToSheets(payload);
+      const res = await postToSheets(payload);
+      createdPO = res.document || null;
       await fetchFromSheets();
     } else {
       const now = new Date().toISOString();
+      const today = now.slice(0, 10);
       const stokLama = Number(item.stok || 0);
       const stokBaru = roundPrice(stokLama - qtyInStockUnit);
       item.stok = stokBaru;
       item.harga_jual = hargaJual;
       item.updated_at = now;
+
+      const ym = today.replace(/-/g, '').slice(0, 6);
+      const prefix = `PO-${ym}-`;
+      const seq = state.documents.filter(d => String(d.no_dokumen || '').startsWith(prefix)).length + 1;
+      const noPO = prefix + String(seq).padStart(3, '0');
+
+      createdPO = {
+        no_dokumen: noPO,
+        jenis: 'PO',
+        tanggal: today,
+        pihak: tokoTujuan || 'Pelanggan',
+        alamat: '',
+        items_json: JSON.stringify([{
+          id: item.id,
+          kode: item.kode || '',
+          nama: item.nama,
+          qty: qtyInputVal,
+          satuan: sellSatuan,
+          harga: hargaJual,
+          subtotal: roundPrice(hargaTotal)
+        }]),
+        total_harga: roundPrice(hargaTotal),
+        catatan: finalCatatan,
+        dibuat_oleh: state.user || '',
+        created_at: new Date().toLocaleString('id-ID'),
+        ref_po: '',
+        status: 'Menunggu SJ'
+      };
+      state.documents.unshift(createdPO);
 
       state.history.unshift({
         timestamp: now,
@@ -1013,7 +1061,7 @@ document.getElementById('form-sell').addEventListener('submit', async e => {
         stok_baru: stokBaru,
         harga_satuan: hargaJual,
         harga_total: hargaTotal,
-        catatan: finalCatatan
+        catatan: noPO + (finalCatatan ? ' - ' + finalCatatan : '')
       });
 
       saveLocalData();
@@ -1027,12 +1075,15 @@ document.getElementById('form-sell').addEventListener('submit', async e => {
     syncSellSatuanLabel();
     sellStockInfo.classList.add('hidden');
     sellJualPair.reset();
-    showToast('Penjualan berhasil disimpan');
+    showToast('Penjualan disimpan & PO diterbitkan');
+    if (createdPO) {
+      openDocumentPreview(createdPO);
+    }
   } catch (err) {
     showToast(err.message);
   } finally {
     submitBtn.disabled = false;
-    submitBtn.textContent = 'Simpan Penjualan';
+    submitBtn.textContent = 'Simpan Penjualan & Terbitkan PO';
   }
 });
 
@@ -1046,6 +1097,8 @@ const customHargaSatuanEl = document.getElementById('custom-harga-satuan');
 const customQtyInput = document.getElementById('custom-qty');
 const customHargaInput = document.getElementById('custom-harga');
 const customHargaTotalInput = document.getElementById('custom-harga-total');
+const customHargaJasaInput = document.getElementById('custom-harga-jasa');
+const customGrandTotalEl = document.getElementById('custom-grand-total');
 const customKategoriInput = document.getElementById('custom-kategori');
 
 const UNIT_OPTIONS_HTML = ['pcs', 'kg', 'g', 'lusin', 'set', 'pasang', 'rol', 'm', 'lembar', 'liter']
@@ -1055,6 +1108,20 @@ const customJualPair = bindPricePair({
   qtyEl: customQtyInput,
   unitEl: customHargaInput,
   totalEl: customHargaTotalInput
+});
+
+function updateCustomGrandTotal() {
+  const qty = Number(customQtyInput.value || 0);
+  const unit = Number(customHargaInput.value || 0);
+  const subtotalBarang = customHargaTotalInput.value !== ''
+    ? Number(customHargaTotalInput.value || 0)
+    : roundPrice(unit * qty);
+  const jasa = Number(customHargaJasaInput.value || 0);
+  customGrandTotalEl.textContent = formatRupiah(roundPrice(subtotalBarang + jasa));
+}
+
+[customQtyInput, customHargaInput, customHargaTotalInput, customHargaJasaInput].forEach(el => {
+  el.addEventListener('input', updateCustomGrandTotal);
 });
 
 function syncCustomSatuanLabel() {
@@ -1146,7 +1213,9 @@ formSellCustom.addEventListener('submit', async e => {
   const satuan = customSatuanSelect.value || 'set';
   const qtyJual = Number(customQtyInput.value || 0);
   const hargaJual = Number(customHargaInput.value || 0);
-  const hargaTotal = customHargaTotalInput.value !== '' ? Number(customHargaTotalInput.value) : roundPrice(hargaJual * qtyJual);
+  const subtotalBarang = customHargaTotalInput.value !== '' ? Number(customHargaTotalInput.value) : roundPrice(hargaJual * qtyJual);
+  const hargaJasa = Number(customHargaJasaInput.value || 0);
+  const grandTotal = roundPrice(subtotalBarang + hargaJasa);
   const tokoTujuan = document.getElementById('custom-tujuan').value.trim();
   const catatanRaw = document.getElementById('custom-catatan').value.trim();
   const catatan = state.user ? `[${state.user}] ${catatanRaw}`.trim() : catatanRaw;
@@ -1200,18 +1269,29 @@ formSellCustom.addEventListener('submit', async e => {
       satuan,
       qty: qtyJual,
       harga_jual: hargaJual,
-      harga_total: hargaTotal,
+      harga_total_barang: subtotalBarang,
+      harga_jasa: hargaJasa,
+      harga_total: grandTotal,
       bahan: bahanList,
-      catatan
+      catatan,
+      dibuat_oleh: state.user || ''
     };
 
+    let createdPO = null;
     if (state.gasUrl) {
-      await postToSheets(payload);
+      const res = await postToSheets(payload);
+      createdPO = res.document || null;
       await fetchFromSheets();
     } else {
       const now = new Date().toISOString();
+      const today = now.slice(0, 10);
       let totalModal = 0;
       const ringkasan = [];
+
+      const ym = today.replace(/-/g, '').slice(0, 6);
+      const prefix = `PO-${ym}-`;
+      const seq = state.documents.filter(d => String(d.no_dokumen || '').startsWith(prefix)).length + 1;
+      const noPO = prefix + String(seq).padStart(3, '0');
 
       for (const id in neededById) {
         const stockItem = state.items.find(i => String(i.id) === String(id));
@@ -1236,11 +1316,49 @@ formSellCustom.addEventListener('submit', async e => {
           stok_baru: stokBaru,
           harga_satuan: Number(stockItem.harga_beli || 0),
           harga_total: biaya,
-          catatan: `Untuk: ${namaCustom} (${qtyJual} ${satuan})`
+          catatan: `${noPO} - Untuk: ${namaCustom} (${qtyJual} ${satuan})`
         });
       }
 
       const customId = 'CST-' + Date.now();
+      const poItems = [{
+        id: customId,
+        kode: 'CUSTOM',
+        nama: namaCustom,
+        qty: qtyJual,
+        satuan,
+        harga: hargaJual,
+        subtotal: roundPrice(subtotalBarang)
+      }];
+      if (hargaJasa > 0) {
+        poItems.push({
+          id: 'JASA',
+          kode: 'JASA',
+          nama: `Biaya Jasa (${namaCustom})`,
+          qty: 1,
+          satuan: 'jasa',
+          harga: hargaJasa,
+          subtotal: roundPrice(hargaJasa),
+          is_service: true
+        });
+      }
+
+      createdPO = {
+        no_dokumen: noPO,
+        jenis: 'PO',
+        tanggal: today,
+        pihak: tokoTujuan || 'Pelanggan',
+        alamat: '',
+        items_json: JSON.stringify(poItems),
+        total_harga: grandTotal,
+        catatan: `Bahan: ${ringkasan.join(', ')}${catatan ? ' | ' + catatan : ''}`,
+        dibuat_oleh: state.user || '',
+        created_at: new Date().toLocaleString('id-ID'),
+        ref_po: '',
+        status: 'Menunggu SJ'
+      };
+      state.documents.unshift(createdPO);
+
       state.history.unshift({
         timestamp: now,
         item_id: customId,
@@ -1252,8 +1370,8 @@ formSellCustom.addEventListener('submit', async e => {
         stok_lama: 0,
         stok_baru: 0,
         harga_satuan: hargaJual,
-        harga_total: hargaTotal,
-        catatan: `Bahan: ${ringkasan.join(', ')} | Modal: ${formatRupiah(roundPrice(totalModal))}${catatan ? ' | ' + catatan : ''}`
+        harga_total: grandTotal,
+        catatan: `${noPO} | Bahan: ${ringkasan.join(', ')} | Modal: ${formatRupiah(roundPrice(totalModal))}${hargaJasa > 0 ? ' | Jasa: ' + formatRupiah(hargaJasa) : ''}${catatan ? ' | ' + catatan : ''}`
       });
 
       saveLocalData();
@@ -1269,13 +1387,17 @@ formSellCustom.addEventListener('submit', async e => {
     customBahanContainer.innerHTML = '';
     addCustomBahanRow();
     customModalTotalEl.textContent = 'Rp 0';
+    customGrandTotalEl.textContent = 'Rp 0';
     customJualPair.reset();
-    showToast('Penjualan custom berhasil disimpan');
+    showToast('Penjualan custom disimpan & PO diterbitkan');
+    if (createdPO) {
+      openDocumentPreview(createdPO);
+    }
   } catch (err) {
     showToast(err.message || 'Gagal menyimpan penjualan custom');
   } finally {
     submitBtn.disabled = false;
-    submitBtn.textContent = 'Simpan Penjualan Custom';
+    submitBtn.textContent = 'Simpan Custom & Terbitkan PO';
   }
 });
 
@@ -1537,8 +1659,10 @@ function openCreateDocModal(jenis) {
   openModal('modal-doc');
 }
 
-document.getElementById('btn-new-sj').addEventListener('click', () => openCreateDocModal('SJ'));
-document.getElementById('btn-new-po').addEventListener('click', () => openCreateDocModal('PO'));
+const btnNewSj = document.getElementById('btn-new-sj');
+const btnNewPo = document.getElementById('btn-new-po');
+if (btnNewSj) btnNewSj.addEventListener('click', () => openCreateDocModal('SJ'));
+if (btnNewPo) btnNewPo.addEventListener('click', () => openCreateDocModal('PO'));
 document.getElementById('btn-add-doc-row').addEventListener('click', () => addDocRow(docJenisInput.value));
 
 if (docFilterSelect) {
@@ -1547,6 +1671,101 @@ if (docFilterSelect) {
     renderDocuments();
   });
 }
+
+let currentPreviewDoc = null;
+const btnPreviewIssueSj = document.getElementById('btn-preview-issue-sj');
+
+function openIssueSjModal(poDoc) {
+  document.getElementById('form-issue-sj').reset();
+  document.getElementById('sj-ref-po').value = poDoc.no_dokumen;
+  document.getElementById('sj-po-summary').textContent = `${poDoc.no_dokumen} - ${poDoc.pihak}`;
+  document.getElementById('sj-tanggal').value = new Date().toISOString().slice(0, 10);
+  document.getElementById('sj-alamat').value = poDoc.alamat || '';
+  openModal('modal-issue-sj');
+}
+
+if (btnPreviewIssueSj) {
+  btnPreviewIssueSj.addEventListener('click', () => {
+    if (!currentPreviewDoc) return;
+    closeModal('modal-doc-preview');
+    openIssueSjModal(currentPreviewDoc);
+  });
+}
+
+document.getElementById('form-issue-sj').addEventListener('submit', async e => {
+  e.preventDefault();
+  const submitBtn = document.getElementById('btn-submit-sj');
+  const refPO = document.getElementById('sj-ref-po').value;
+  const tanggal = document.getElementById('sj-tanggal').value;
+  const alamat = document.getElementById('sj-alamat').value.trim();
+  const catatan = document.getElementById('sj-catatan').value.trim();
+
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Menerbitkan...';
+
+  try {
+    let sjDoc = null;
+    if (state.gasUrl) {
+      const res = await postToSheets({
+        action: 'issue_sj_from_po',
+        ref_po: refPO,
+        tanggal,
+        alamat,
+        catatan,
+        dibuat_oleh: state.user || ''
+      });
+      sjDoc = res.document;
+      await fetchFromSheets();
+    } else {
+      const poDoc = state.documents.find(d => String(d.no_dokumen) === String(refPO) && String(d.jenis) === 'PO');
+      if (!poDoc) throw new Error('PO tidak ditemukan');
+      if (String(poDoc.status || '').startsWith('SJ Terbit')) {
+        throw new Error('Surat Jalan sudah pernah diterbitkan untuk PO ini');
+      }
+      let poItems = [];
+      try {
+        poItems = typeof poDoc.items_json === 'string' ? JSON.parse(poDoc.items_json) : (poDoc.items_json || []);
+      } catch {
+        poItems = [];
+      }
+      const sjItems = poItems.filter(it => !it.is_service && String(it.kode || '') !== 'JASA');
+      const ym = (tanggal || new Date().toISOString().slice(0, 10)).replace(/-/g, '').slice(0, 6);
+      const prefix = `SJ-${ym}-`;
+      const seq = state.documents.filter(d => String(d.no_dokumen || '').startsWith(prefix)).length + 1;
+      const noSJ = prefix + String(seq).padStart(3, '0');
+
+      sjDoc = {
+        no_dokumen: noSJ,
+        jenis: 'SJ',
+        tanggal,
+        pihak: poDoc.pihak || 'Pelanggan',
+        alamat: alamat || poDoc.alamat || '',
+        items_json: JSON.stringify(sjItems),
+        total_harga: 0,
+        catatan,
+        dibuat_oleh: state.user || '',
+        created_at: new Date().toLocaleString('id-ID'),
+        ref_po: refPO,
+        status: 'Terbit'
+      };
+      poDoc.status = `SJ Terbit: ${noSJ}`;
+      state.documents.unshift(sjDoc);
+      saveLocalData();
+      renderAll();
+    }
+
+    closeModal('modal-issue-sj');
+    showToast('Surat Jalan berhasil diterbitkan');
+    if (sjDoc) {
+      openDocumentPreview(sjDoc);
+    }
+  } catch (err) {
+    showToast(err.message || 'Gagal menerbitkan Surat Jalan');
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Terbitkan & Preview SJ';
+  }
+});
 
 function openDocumentPreview(doc) {
   const isPO = String(doc.jenis) === 'PO';
@@ -1628,6 +1847,14 @@ function openDocumentPreview(doc) {
 
   const notesHtml = doc.catatan ? `<div class="ps-notes"><strong>Catatan:</strong> ${escapeHtml(doc.catatan)}</div>` : '';
 
+  currentPreviewDoc = doc;
+  if (btnPreviewIssueSj) {
+    const canIssueSj = isPO && !String(doc.status || '').startsWith('SJ Terbit');
+    btnPreviewIssueSj.classList.toggle('hidden', !canIssueSj);
+  }
+
+  const refPoLine = !isPO && doc.ref_po ? `<div class="ps-info-label">Ref. PO: <strong>${escapeHtml(doc.ref_po)}</strong></div>` : '';
+
   document.getElementById('modal-doc-preview-title').textContent = `${title} - ${doc.no_dokumen}`;
   document.getElementById('doc-preview-sheet').innerHTML = `
     <div class="ps-header">
@@ -1641,6 +1868,7 @@ function openDocumentPreview(doc) {
       <div class="ps-doc-meta">
         <div class="ps-doc-title">${title}</div>
         <div class="ps-doc-no">${escapeHtml(doc.no_dokumen)}</div>
+        ${refPoLine}
       </div>
     </div>
 
@@ -1684,10 +1912,17 @@ function openDocumentPreview(doc) {
 
 if (docListEl) {
   docListEl.addEventListener('click', e => {
-    const btn = e.target.closest('.btn-preview-doc');
-    if (!btn) return;
-    const doc = state.documents.find(d => String(d.no_dokumen) === String(btn.dataset.no));
-    if (doc) openDocumentPreview(doc);
+    const previewBtn = e.target.closest('.btn-preview-doc');
+    if (previewBtn) {
+      const doc = state.documents.find(d => String(d.no_dokumen) === String(previewBtn.dataset.no));
+      if (doc) openDocumentPreview(doc);
+      return;
+    }
+    const issueBtn = e.target.closest('.btn-issue-sj');
+    if (issueBtn) {
+      const poDoc = state.documents.find(d => String(d.no_dokumen) === String(issueBtn.dataset.no) && String(d.jenis) === 'PO');
+      if (poDoc) openIssueSjModal(poDoc);
+    }
   });
 }
 
