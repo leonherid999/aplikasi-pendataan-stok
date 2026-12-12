@@ -95,7 +95,10 @@ function appendToRekapBulanan(tanggalStr, noPO, modal, jasa, jual) {
       const targetRow = totalRow - 1;
       sheet.getRange(targetRow, 1, 1, 5).setValues([[noPO, modalVal, jasaVal, jualVal, '=D' + targetRow + '-(B' + targetRow + '+C' + targetRow + ')']]);
     } else if (totalRow >= 2) {
-      sheet.insertRowBefore(totalRow);
+      // Geser hanya kolom A:E agar Tabel Karyawan di kolom G:M tidak ikut bergeser
+      sheet.getRange(totalRow, 1, 1, 5).copyTo(sheet.getRange(totalRow + 1, 1, 1, 5));
+      sheet.getRange(totalRow, 1, 1, 5).clearFormat();
+      sheet.getRange(totalRow, 2, 1, 4).setNumberFormat('"Rp "#,##0');
       sheet.getRange(totalRow, 1, 1, 5).setValues([[noPO, modalVal, jasaVal, jualVal, '=D' + totalRow + '-(B' + totalRow + '+C' + totalRow + ')']]);
     } else {
       const nextRow = Math.max(2, lastRow + 1);
