@@ -61,7 +61,7 @@ function appendDocumentRow(docSheet, doc) {
   ]);
 }
 
-function appendToRekapBulanan(tanggalStr, noPO, modal, jual) {
+function appendToRekapBulanan(tanggalStr, noPO, modal, jasa, jual) {
   try {
     const parts = String(tanggalStr || '').split('-');
     if (parts.length < 2) return;
@@ -88,17 +88,18 @@ function appendToRekapBulanan(tanggalStr, noPO, modal, jual) {
     }
 
     const modalVal = Math.round(Number(modal || 0) * 100) / 100;
+    const jasaVal = Math.round(Number(jasa || 0) * 100) / 100;
     const jualVal = Math.round(Number(jual || 0) * 100) / 100;
 
     if (totalRow > 2 && String(sheet.getRange(totalRow - 1, 1).getValue() || '').trim() === '') {
       const targetRow = totalRow - 1;
-      sheet.getRange(targetRow, 1, 1, 4).setValues([[noPO, modalVal, jualVal, '=C' + targetRow + '-B' + targetRow]]);
+      sheet.getRange(targetRow, 1, 1, 5).setValues([[noPO, modalVal, jasaVal, jualVal, '=D' + targetRow + '-(B' + targetRow + '+C' + targetRow + ')']]);
     } else if (totalRow >= 2) {
       sheet.insertRowBefore(totalRow);
-      sheet.getRange(totalRow, 1, 1, 4).setValues([[noPO, modalVal, jualVal, '=C' + totalRow + '-B' + totalRow]]);
+      sheet.getRange(totalRow, 1, 1, 5).setValues([[noPO, modalVal, jasaVal, jualVal, '=D' + totalRow + '-(B' + totalRow + '+C' + totalRow + ')']]);
     } else {
       const nextRow = Math.max(2, lastRow + 1);
-      sheet.getRange(nextRow, 1, 1, 4).setValues([[noPO, modalVal, jualVal, '=C' + nextRow + '-B' + nextRow]]);
+      sheet.getRange(nextRow, 1, 1, 5).setValues([[noPO, modalVal, jasaVal, jualVal, '=D' + nextRow + '-(B' + nextRow + '+C' + nextRow + ')']]);
     }
   } catch (err) {
     // Jangan gagalkan transaksi penjualan jika rekap eksternal belum diotorisasi
@@ -354,7 +355,7 @@ function doPost(e) {
       };
       appendDocumentRow(docSheet, poDoc);
       const modalSale = Math.round(Number(currentRow[6] || 0) * qty * 100) / 100;
-      appendToRekapBulanan(tanggalHariIni, noPO, modalSale, Math.round(hargaTotal * 100) / 100);
+      appendToRekapBulanan(tanggalHariIni, noPO, modalSale, 0, Math.round(hargaTotal * 100) / 100);
 
       historySheet.appendRow([now, id, nama, 'Penjualan', kategori, tokoTujuan, qty, stokLama, stokBaru, hargaJual, hargaTotal, noPO + (payload.catatan ? ' - ' + payload.catatan : '')]);
       return jsonResponse({ ok: true, document: poDoc });
@@ -492,7 +493,7 @@ function doPost(e) {
         status: 'Menunggu SJ'
       };
       appendDocumentRow(docSheet, poDoc);
-      appendToRekapBulanan(tanggalHariIni, noPO, totalModal, grandTotal);
+      appendToRekapBulanan(tanggalHariIni, noPO, totalModal, hargaJasa, grandTotal);
 
       const catatanFinal = noPO + ' | Bahan: ' + ringkasanBahan.join(', ') + ' | Modal: Rp ' + totalModal + (hargaJasa > 0 ? ' | Jasa: Rp ' + hargaJasa : '') + (catatan ? ' | ' + catatan : '');
       historySheet.appendRow([
