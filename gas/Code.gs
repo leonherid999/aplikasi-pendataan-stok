@@ -238,6 +238,118 @@ function doPost(e) {
       return jsonResponse({ ok: true });
     }
 
+    if (action === 'custom_sale') {
+      const namaCustom = String(payload.nama_custom || '').trim();
+      const kategori = String(payload.kategori || 'Online').trim();
+      const tokoTujuan = String(payload.toko_tujuan || '').trim();
+      const satuan = String(payload.satuan || 'set').trim();
+      const qtyJual = Number(payload.qty || 0);
+      const hargaJual = Number(payload.harga_jual || 0);
+      const hargaTotal = Number(payload.harga_total !== undefined ? payload.harga_total : (hargaJual * qtyJual));
+      const bahanList = Array.isArray(payload.bahan) ? payload.bahan : [];
+      const catatan = String(payload.catatan || '').trim();
+
+      if (!namaCustom) return jsonResponse({ ok: false, error: 'Nama item custom wajib diisi.' });
+      if (qtyJual <= 0) return jsonResponse({ ok: false, error: 'Jumlah terjual harus lebih dari 0.' });
+      if (bahanList.length === 0) return jsonResponse({ ok: false, error: 'Minimal pilih 1 item bahan dari gudang.' });
+
+      const lastItemRow = itemSheet.getLastRow();
+      if (lastItemRow <= 1) return jsonResponse({ ok: false, error: 'Data barang gudang kosong.' });
+      const allItemRows = itemSheet.getRange(2, 1, lastItemRow - 1, ITEM_HEADERS.length).getValues();
+
+      const rowMap = {};
+      for (let r = 0; r < allItemRows.length; r++) {
+        rowMap[String(allItemRows[r][0])] = { sheetRow: r + 2, data: allItemRows[r] };
+      }
+
+      // Aggregate total needed qty per warehouse item ID (atomic check before deducting)
+      const neededById = {};
+      for (let i = 0; i < bahanList.length; i++) {
+        const b = bahanList[i];
+        const itemId = String(b.id || '');
+        const qtyStock = Number(b.qty_stock_unit || 0);
+        if (!itemId || qtyStock <= 0) {
+          return jsonResponse({ ok: false, error: 'Item bahan dan jumlah harus valid.' });
+        }
+        neededById[itemId] = (neededById[itemId] || 0) + qtyStock;
+      }
+
+      const deductions = [];
+      let totalModal = 0;
+      const ringkasanBahan = [];
+
+      for (const itemId in neededById) {
+        const found = rowMap[itemId];
+        if (!found) return jsonResponse({ ok: false, error: 'Salah satu item bahan tidak ditemukan di gudang.' });
+        const stokLama = Number(found.data[5] || 0);
+        const qtyNeeded = Math.round(neededById[itemId] * 100) / 100;
+        if (qtyNeeded > stokLama) {
+          return jsonResponse({ ok: false, error: 'Stok bahan ' + found.data[2] + ' tidak cukup (tersedia: ' + stokLama + ').' });
+        }
+        const hargaBeli = Number(found.data[6] || 0);
+        const satuanStok = String(found.data[4] || 'pcs');
+        const biayaBahan = Math.round(hargaBeli * qtyNeeded * 100) / 100;
+        totalModal += biayaBahan;
+        ringkasanBahan.push(found.data[2] + ' (' + qtyNeeded + ' ' + satuanStok + ')');
+
+        deductions.push({
+          sheetRow: found.sheetRow,
+          id: itemId,
+          nama: found.data[2],
+          stokLama: stokLama,
+          qty: qtyNeeded,
+          hargaBeli: hargaBeli,
+          biayaBahan: biayaBahan
+        });
+      }
+
+      const customId = 'CST-' + Date.now();
+
+      // Deduct each warehouse material & log
+      for (let d = 0; d < deductions.length; d++) {
+        const rec = deductions[d];
+        const stokBaru = Math.round((rec.stokLama - rec.qty) * 100) / 100;
+        itemSheet.getRange(rec.sheetRow, 6).setValue(stokBaru);
+        itemSheet.getRange(rec.sheetRow, 9).setValue(now);
+
+        historySheet.appendRow([
+          now,
+          rec.id,
+          rec.nama,
+          'Ambil Bahan (Custom)',
+          kategori,
+          tokoTujuan,
+          rec.qty,
+          rec.stokLama,
+          stokBaru,
+          rec.hargaBeli,
+          rec.biayaBahan,
+          'Untuk: ' + namaCustom + ' (' + qtyJual + ' ' + satuan + ')'
+        ]);
+      }
+
+      totalModal = Math.round(totalModal * 100) / 100;
+      const catatanFinal = 'Bahan: ' + ringkasanBahan.join(', ') + ' | Modal: Rp ' + totalModal + (catatan ? ' | ' + catatan : '');
+
+      // Log the final custom sold item
+      historySheet.appendRow([
+        now,
+        customId,
+        namaCustom + ' (' + satuan + ')',
+        'Penjualan Custom',
+        kategori,
+        tokoTujuan,
+        qtyJual,
+        0,
+        0,
+        hargaJual,
+        hargaTotal,
+        catatanFinal
+      ]);
+
+      return jsonResponse({ ok: true, id: customId, total_modal: totalModal });
+    }
+
     if (action === 'update') {
       const id = String(payload.id || '');
       const lastRow = itemSheet.getLastRow();

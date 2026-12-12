@@ -293,7 +293,7 @@ function renderHistoryCard(h) {
   const dateStr = h.timestamp ? new Date(h.timestamp).toLocaleString('id-ID') : '-';
   const aksi = h.aksi || 'Update';
   const isBuy = aksi === 'Pembelian' || aksi === 'Tambah Barang';
-  const isSell = aksi === 'Penjualan';
+  const isSell = aksi === 'Penjualan' || aksi === 'Penjualan Custom';
   const aksiClass = isBuy ? 'tx-buy' : (isSell ? 'tx-sell' : '');
   const kategori = h.kategori ? ` - ${escapeHtml(h.kategori)}` : '';
   const pihakLabel = h.toko_tujuan
@@ -301,9 +301,13 @@ function renderHistoryCard(h) {
     : '';
   const catatan = h.catatan ? `<div class="card-meta">Catatan: ${escapeHtml(h.catatan)}</div>` : '';
 
-  const qtyText = isBuy
-    ? `+${h.qty ?? (Number(h.stok_baru || 0) - Number(h.stok_lama || 0))}`
-    : (isSell ? `-${h.qty ?? (Number(h.stok_lama || 0) - Number(h.stok_baru || 0))}` : `${h.stok_lama} &rarr; ${h.stok_baru}`);
+  const qtyText = aksi === 'Penjualan Custom'
+    ? `${h.qty}`
+    : (isBuy
+      ? `+${h.qty ?? (Number(h.stok_baru || 0) - Number(h.stok_lama || 0))} (Stok: ${h.stok_lama} &rarr; ${h.stok_baru})`
+      : (isSell || aksi === 'Ambil Bahan (Custom)' || aksi === 'Surat Jalan'
+        ? `-${h.qty ?? (Number(h.stok_lama || 0) - Number(h.stok_baru || 0))} (Stok: ${h.stok_lama} &rarr; ${h.stok_baru})`
+        : `${h.stok_lama} &rarr; ${h.stok_baru}`));
 
   const hargaSatuan = h.harga_satuan !== undefined ? h.harga_satuan : (isSell ? h.harga_jual_baru : h.harga_baru);
   const hargaTotal = h.harga_total !== undefined ? h.harga_total : (Number(hargaSatuan || 0) * Math.abs(Number(h.qty || 0)));
@@ -315,7 +319,7 @@ function renderHistoryCard(h) {
         <div class="card-meta">${dateStr}${kategori}</div>
         ${pihakLabel}
         <div class="card-stats">
-          <span>Jumlah: ${qtyText} (Stok: ${h.stok_lama} &rarr; ${h.stok_baru})</span>
+          <span>Jumlah: ${qtyText}</span>
           <span>Harga: ${formatRupiah(hargaSatuan)}</span>
           <span>Total: ${formatRupiah(hargaTotal)}</span>
         </div>
@@ -593,6 +597,7 @@ document.querySelectorAll('.tx-tab').forEach(btn => {
 // 4. Online / Offline Segmented Controls
 document.querySelectorAll('.segmented-control').forEach(group => {
   const targetId = group.dataset.target;
+  if (!targetId) return;
   const targetInput = document.getElementById(targetId);
   group.querySelectorAll('.seg-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1028,6 +1033,249 @@ document.getElementById('form-sell').addEventListener('submit', async e => {
   } finally {
     submitBtn.disabled = false;
     submitBtn.textContent = 'Simpan Penjualan';
+  }
+});
+
+// 7b. Penjualan Biasa vs Penjualan Custom Mode Switch & Logic
+const formSellRegular = document.getElementById('form-sell');
+const formSellCustom = document.getElementById('form-sell-custom');
+const customBahanContainer = document.getElementById('custom-bahan-container');
+const customModalTotalEl = document.getElementById('custom-modal-total');
+const customSatuanSelect = document.getElementById('custom-satuan');
+const customHargaSatuanEl = document.getElementById('custom-harga-satuan');
+const customQtyInput = document.getElementById('custom-qty');
+const customHargaInput = document.getElementById('custom-harga');
+const customHargaTotalInput = document.getElementById('custom-harga-total');
+const customKategoriInput = document.getElementById('custom-kategori');
+
+const UNIT_OPTIONS_HTML = ['pcs', 'kg', 'g', 'lusin', 'set', 'pasang', 'rol', 'm', 'lembar', 'liter']
+  .map(u => `<option value="${u}">${u}</option>`).join('');
+
+const customJualPair = bindPricePair({
+  qtyEl: customQtyInput,
+  unitEl: customHargaInput,
+  totalEl: customHargaTotalInput
+});
+
+function syncCustomSatuanLabel() {
+  customHargaSatuanEl.textContent = customSatuanSelect.value || 'set';
+}
+customSatuanSelect.addEventListener('change', syncCustomSatuanLabel);
+
+function updateCustomModalEstimate() {
+  let totalModal = 0;
+  customBahanContainer.querySelectorAll('.doc-item-row').forEach(row => {
+    const itemId = row.querySelector('.bahan-item').value;
+    const qtyVal = Number(row.querySelector('.bahan-qty').value || 0);
+    const unitVal = row.querySelector('.bahan-satuan').value || 'pcs';
+    const item = state.items.find(i => String(i.id) === String(itemId));
+    if (!item || qtyVal <= 0) return;
+    const qtyInStock = convertQtyToStockUnit(qtyVal, unitVal, item.satuan || 'pcs');
+    totalModal += qtyInStock * Number(item.harga_beli || 0);
+  });
+  customModalTotalEl.textContent = formatRupiah(roundPrice(totalModal));
+}
+
+function addCustomBahanRow() {
+  const row = document.createElement('div');
+  row.className = 'doc-item-row';
+  const options = ['<option value="">-- Pilih bahan dari gudang --</option>']
+    .concat(state.items.map(item =>
+      `<option value="${escapeHtml(item.id)}">${escapeHtml(item.nama)} (Stok: ${Number(item.stok || 0)} ${escapeHtml(item.satuan || 'pcs')})</option>`
+    )).join('');
+
+  row.innerHTML = `
+    <div class="doc-item-top">
+      <select class="bahan-item" required>${options}</select>
+      <button type="button" class="btn-remove-row" aria-label="Hapus bahan">&times;</button>
+    </div>
+    <div class="doc-item-subrow">
+      <input type="number" class="bahan-qty" inputmode="decimal" min="0.01" step="any" required placeholder="Jumlah">
+      <select class="bahan-satuan">${UNIT_OPTIONS_HTML}</select>
+    </div>
+  `;
+
+  const selectEl = row.querySelector('.bahan-item');
+  const qtyEl = row.querySelector('.bahan-qty');
+  const satuanEl = row.querySelector('.bahan-satuan');
+
+  selectEl.addEventListener('change', () => {
+    const item = state.items.find(i => String(i.id) === String(selectEl.value));
+    if (item && item.satuan) {
+      satuanEl.value = item.satuan;
+    }
+    updateCustomModalEstimate();
+  });
+  qtyEl.addEventListener('input', updateCustomModalEstimate);
+  satuanEl.addEventListener('change', updateCustomModalEstimate);
+
+  row.querySelector('.btn-remove-row').addEventListener('click', () => {
+    if (customBahanContainer.children.length > 1) {
+      row.remove();
+      updateCustomModalEstimate();
+    }
+  });
+
+  customBahanContainer.appendChild(row);
+}
+
+document.getElementById('btn-add-custom-bahan').addEventListener('click', addCustomBahanRow);
+
+document.querySelectorAll('[data-sell-mode]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const mode = btn.dataset.sellMode;
+    document.querySelectorAll('[data-sell-mode]').forEach(b => {
+      const isActive = b === btn;
+      b.classList.toggle('active', isActive);
+      b.setAttribute('aria-selected', String(isActive));
+    });
+    const isCustom = mode === 'custom';
+    formSellRegular.classList.toggle('hidden', isCustom);
+    formSellCustom.classList.toggle('hidden', !isCustom);
+    if (isCustom && customBahanContainer.children.length === 0) {
+      addCustomBahanRow();
+    }
+  });
+});
+
+formSellCustom.addEventListener('submit', async e => {
+  e.preventDefault();
+  const submitBtn = document.getElementById('btn-submit-custom');
+  const namaCustom = document.getElementById('custom-nama').value.trim();
+  const kategori = customKategoriInput.value || 'Online';
+  const satuan = customSatuanSelect.value || 'set';
+  const qtyJual = Number(customQtyInput.value || 0);
+  const hargaJual = Number(customHargaInput.value || 0);
+  const hargaTotal = customHargaTotalInput.value !== '' ? Number(customHargaTotalInput.value) : roundPrice(hargaJual * qtyJual);
+  const tokoTujuan = document.getElementById('custom-tujuan').value.trim();
+  const catatanRaw = document.getElementById('custom-catatan').value.trim();
+  const catatan = state.user ? `[${state.user}] ${catatanRaw}`.trim() : catatanRaw;
+
+  const bahanList = [];
+  let valid = true;
+  customBahanContainer.querySelectorAll('.doc-item-row').forEach(row => {
+    const itemId = row.querySelector('.bahan-item').value;
+    const qtyVal = Number(row.querySelector('.bahan-qty').value || 0);
+    const unitVal = row.querySelector('.bahan-satuan').value || 'pcs';
+    const stockItem = state.items.find(i => String(i.id) === String(itemId));
+    if (!stockItem || qtyVal <= 0) {
+      valid = false;
+      return;
+    }
+    const qtyStockUnit = convertQtyToStockUnit(qtyVal, unitVal, stockItem.satuan || 'pcs');
+    bahanList.push({
+      id: stockItem.id,
+      nama: stockItem.nama,
+      qty_input: qtyVal,
+      satuan_input: unitVal,
+      qty_stock_unit: qtyStockUnit
+    });
+  });
+
+  if (!namaCustom || qtyJual <= 0 || !valid || bahanList.length === 0) {
+    showToast('Lengkapi nama item custom, jumlah, dan daftar bahan gudang');
+    return;
+  }
+
+  // Validate aggregated stock availability before submit
+  const neededById = {};
+  bahanList.forEach(b => { neededById[b.id] = (neededById[b.id] || 0) + b.qty_stock_unit; });
+  for (const id in neededById) {
+    const stockItem = state.items.find(i => String(i.id) === String(id));
+    if (!stockItem || neededById[id] > Number(stockItem.stok || 0)) {
+      showToast(`Stok bahan ${stockItem ? stockItem.nama : ''} tidak cukup (tersedia: ${stockItem ? stockItem.stok : 0})`);
+      return;
+    }
+  }
+
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Menyimpan...';
+
+  try {
+    const payload = {
+      action: 'custom_sale',
+      nama_custom: namaCustom,
+      kategori,
+      toko_tujuan: tokoTujuan,
+      satuan,
+      qty: qtyJual,
+      harga_jual: hargaJual,
+      harga_total: hargaTotal,
+      bahan: bahanList,
+      catatan
+    };
+
+    if (state.gasUrl) {
+      await postToSheets(payload);
+      await fetchFromSheets();
+    } else {
+      const now = new Date().toISOString();
+      let totalModal = 0;
+      const ringkasan = [];
+
+      for (const id in neededById) {
+        const stockItem = state.items.find(i => String(i.id) === String(id));
+        const qtyDeduct = roundPrice(neededById[id]);
+        const stokLama = Number(stockItem.stok || 0);
+        const stokBaru = roundPrice(stokLama - qtyDeduct);
+        const biaya = roundPrice(Number(stockItem.harga_beli || 0) * qtyDeduct);
+        totalModal += biaya;
+        ringkasan.push(`${stockItem.nama} (${qtyDeduct} ${stockItem.satuan || 'pcs'})`);
+
+        stockItem.stok = stokBaru;
+        stockItem.updated_at = now;
+        state.history.unshift({
+          timestamp: now,
+          item_id: stockItem.id,
+          nama_barang: stockItem.nama,
+          aksi: 'Ambil Bahan (Custom)',
+          kategori,
+          toko_tujuan: tokoTujuan,
+          qty: qtyDeduct,
+          stok_lama: stokLama,
+          stok_baru: stokBaru,
+          harga_satuan: Number(stockItem.harga_beli || 0),
+          harga_total: biaya,
+          catatan: `Untuk: ${namaCustom} (${qtyJual} ${satuan})`
+        });
+      }
+
+      const customId = 'CST-' + Date.now();
+      state.history.unshift({
+        timestamp: now,
+        item_id: customId,
+        nama_barang: `${namaCustom} (${satuan})`,
+        aksi: 'Penjualan Custom',
+        kategori,
+        toko_tujuan: tokoTujuan,
+        qty: qtyJual,
+        stok_lama: 0,
+        stok_baru: 0,
+        harga_satuan: hargaJual,
+        harga_total: hargaTotal,
+        catatan: `Bahan: ${ringkasan.join(', ')} | Modal: ${formatRupiah(roundPrice(totalModal))}${catatan ? ' | ' + catatan : ''}`
+      });
+
+      saveLocalData();
+      renderAll();
+    }
+
+    const selectedMode = customKategoriInput.value;
+    formSellCustom.reset();
+    customKategoriInput.value = selectedMode;
+    customSatuanSelect.value = 'set';
+    customQtyInput.value = '1';
+    syncCustomSatuanLabel();
+    customBahanContainer.innerHTML = '';
+    addCustomBahanRow();
+    customModalTotalEl.textContent = 'Rp 0';
+    customJualPair.reset();
+    showToast('Penjualan custom berhasil disimpan');
+  } catch (err) {
+    showToast(err.message || 'Gagal menyimpan penjualan custom');
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Simpan Penjualan Custom';
   }
 });
 

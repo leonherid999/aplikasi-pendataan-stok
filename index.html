@@ -13,7 +13,7 @@
   <link rel="icon" href="logo.png" type="image/png">
   <link rel="apple-touch-icon" href="logo.png">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="styles.css?v=8">
+  <link rel="stylesheet" href="styles.css?v=9">
 </head>
 <body>
 
@@ -188,6 +188,13 @@
 
       <!-- Panel Penjualan (Barang Keluar) -->
       <div id="panel-penjualan" class="panel-card tx-panel">
+        <div class="field-group">
+          <div class="segmented-control sell-mode-control" role="tablist" aria-label="Mode penjualan">
+            <button type="button" class="seg-btn active" data-sell-mode="regular" role="tab" aria-selected="true">Penjualan Biasa</button>
+            <button type="button" class="seg-btn" data-sell-mode="custom" role="tab" aria-selected="false">Penjualan Custom</button>
+          </div>
+        </div>
+
         <form id="form-sell">
           <label>
             Pilih Barang *
@@ -250,6 +257,79 @@
           </label>
 
           <button type="submit" id="btn-submit-sell" class="btn-primary btn-full">Simpan Penjualan</button>
+        </form>
+
+        <!-- Form Penjualan Custom (Ambil beberapa item dari gudang -> 1 item dijual) -->
+        <form id="form-sell-custom" class="hidden">
+          <label>
+            Nama Item Custom yang Dijual *
+            <input type="text" id="custom-nama" required placeholder="Contoh: Panel Kontrol Custom / Paket Rakitan">
+          </label>
+
+          <div class="field-group">
+            <span class="field-label">Kategori Penjualan *</span>
+            <input type="hidden" id="custom-kategori" value="Online">
+            <div class="segmented-control" data-target="custom-kategori" role="radiogroup" aria-label="Pilih Online atau Offline">
+              <button type="button" class="seg-btn active" data-value="Online" aria-checked="true">Online</button>
+              <button type="button" class="seg-btn" data-value="Offline" aria-checked="false">Offline</button>
+            </div>
+          </div>
+
+          <div class="doc-items-header">
+            <span class="field-label" style="margin:0;">Bahan Diambil dari Gudang *</span>
+            <button type="button" id="btn-add-custom-bahan" class="btn-link">+ Tambah Bahan</button>
+          </div>
+          <div id="custom-bahan-container" class="doc-items-container"></div>
+
+          <div class="doc-total-bar">
+            <span>Estimasi Modal Bahan</span>
+            <strong id="custom-modal-total">Rp 0</strong>
+          </div>
+
+          <div class="form-row">
+            <label>
+              Jumlah Dijual *
+              <input type="number" id="custom-qty" inputmode="decimal" required min="1" step="any" value="1">
+            </label>
+            <label>
+              Satuan *
+              <select id="custom-satuan" required>
+                <option value="set" selected>set</option>
+                <option value="pcs">pcs</option>
+                <option value="kg">kg</option>
+                <option value="g">g</option>
+                <option value="lusin">lusin</option>
+                <option value="pasang">pasang</option>
+                <option value="rol">rol</option>
+                <option value="m">m</option>
+                <option value="lembar">lembar</option>
+                <option value="liter">liter</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="form-row">
+            <label>
+              Harga Jual / <span id="custom-harga-satuan">set</span> (Rp) *
+              <input type="number" id="custom-harga" inputmode="decimal" required min="0" step="any" placeholder="0">
+            </label>
+            <label>
+              Harga Jual Total (Rp)
+              <input type="number" id="custom-harga-total" inputmode="decimal" min="0" step="any" placeholder="0">
+            </label>
+          </div>
+
+          <label>
+            Dijual Kemana
+            <input type="text" id="custom-tujuan" placeholder="Contoh: Pelanggan A / Shopee">
+          </label>
+
+          <label>
+            Catatan
+            <input type="text" id="custom-catatan" placeholder="Opsional">
+          </label>
+
+          <button type="submit" id="btn-submit-custom" class="btn-primary btn-full">Simpan Penjualan Custom</button>
         </form>
       </div>
 
@@ -326,6 +406,7 @@
             <option value="">Semua Transaksi</option>
             <option value="Pembelian">Pembelian</option>
             <option value="Penjualan">Penjualan</option>
+            <option value="Penjualan Custom">Penjualan Custom</option>
             <option value="Surat Jalan">Surat Jalan</option>
             <option value="Update">Update Manual</option>
           </select>
@@ -586,6 +667,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=8"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>
