@@ -104,6 +104,51 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+function wrapTextHtml(str, maxLen = 40) {
+  const raw = String(str || '');
+  if (!raw) return '';
+  const paragraphs = raw.split(/\r?\n/);
+  const resultLines = [];
+
+  paragraphs.forEach(para => {
+    const words = para.split(/\s+/).filter(Boolean);
+    if (words.length === 0) {
+      resultLines.push('');
+      return;
+    }
+    let currentLine = '';
+    words.forEach(word => {
+      if (word.length > maxLen) {
+        if (currentLine) {
+          resultLines.push(currentLine);
+          currentLine = '';
+        }
+        for (let i = 0; i < word.length; i += maxLen) {
+          const chunk = word.slice(i, i + maxLen);
+          if (i + maxLen < word.length) {
+            resultLines.push(chunk);
+          } else {
+            currentLine = chunk;
+          }
+        }
+        return;
+      }
+
+      if (!currentLine) {
+        currentLine = word;
+      } else if (currentLine.length + 1 + word.length > maxLen) {
+        resultLines.push(currentLine);
+        currentLine = word;
+      } else {
+        currentLine += ' ' + word;
+      }
+    });
+    if (currentLine) resultLines.push(currentLine);
+  });
+
+  return resultLines.map(escapeHtml).join('<br>');
+}
+
 let toastTimer = null;
 function showToast(msg) {
   toastEl.textContent = msg;
@@ -1778,7 +1823,7 @@ function openDocumentPreview(doc) {
   }
 
   const companyName = state.companyName || 'Pendataan Stok';
-  const companyAddr = state.companyAddr ? `<div class="ps-company-sub">${escapeHtml(state.companyAddr)}</div>` : '';
+  const companyAddr = state.companyAddr ? `<div class="ps-company-sub">${wrapTextHtml(state.companyAddr, 40)}</div>` : '';
 
   const rowsHtml = items.map((it, idx) => {
     const kodeCell = it.kode ? ` (${escapeHtml(it.kode)})` : '';
@@ -1787,7 +1832,7 @@ function openDocumentPreview(doc) {
       return `
         <tr>
           <td class="ps-num">${idx + 1}</td>
-          <td>${escapeHtml(it.nama)}${kodeCell}</td>
+          <td>${wrapTextHtml(it.nama, 40)}${kodeCell}</td>
           <td class="ps-num">${it.qty} ${escapeHtml(it.satuan || 'pcs')}</td>
           <td class="ps-num">${formatRupiah(it.harga)}</td>
           <td class="ps-num">${formatRupiah(subtotal)}</td>
@@ -1798,7 +1843,7 @@ function openDocumentPreview(doc) {
       <tr>
         <td class="ps-num">${idx + 1}</td>
         <td>${escapeHtml(it.kode || '-')}</td>
-        <td>${escapeHtml(it.nama)}</td>
+        <td>${wrapTextHtml(it.nama, 40)}</td>
         <td class="ps-num">${it.qty}</td>
         <td>${escapeHtml(it.satuan || 'pcs')}</td>
       </tr>
@@ -1845,7 +1890,7 @@ function openDocumentPreview(doc) {
     ? ['Dibuat Oleh', 'Disetujui Oleh', 'Supplier']
     : ['Pengirim', 'Supir / Ekspedisi', 'Penerima'];
 
-  const notesHtml = doc.catatan ? `<div class="ps-notes"><strong>Catatan:</strong> ${escapeHtml(doc.catatan)}</div>` : '';
+  const notesHtml = doc.catatan ? `<div class="ps-notes"><strong>Catatan:</strong><br>${wrapTextHtml(doc.catatan, 40)}</div>` : '';
 
   currentPreviewDoc = doc;
   if (btnPreviewIssueSj) {
@@ -1861,7 +1906,7 @@ function openDocumentPreview(doc) {
       <div class="ps-brand">
         <img src="logo.png" alt="Logo" class="ps-logo" width="48" height="48">
         <div>
-          <div class="ps-company">${escapeHtml(companyName)}</div>
+          <div class="ps-company">${wrapTextHtml(companyName, 40)}</div>
           ${companyAddr}
         </div>
       </div>
@@ -1875,8 +1920,8 @@ function openDocumentPreview(doc) {
     <div class="ps-info-grid">
       <div>
         <div class="ps-info-label">${isPO ? 'Kepada Supplier' : 'Kepada / Penerima'}</div>
-        <strong>${escapeHtml(doc.pihak)}</strong>
-        ${doc.alamat ? `<div>${escapeHtml(doc.alamat)}</div>` : ''}
+        <strong>${wrapTextHtml(doc.pihak, 40)}</strong>
+        ${doc.alamat ? `<div>${wrapTextHtml(doc.alamat, 40)}</div>` : ''}
       </div>
       <div style="text-align:right;">
         <div class="ps-info-label">Tanggal</div>
